@@ -209,10 +209,16 @@ export function valuePosition(p: Position, q: MarketQuote | null, now = Date.now
   const A = assetUsd.value;
   const markValueUsd = L.units > EPS ? L.units * tokenPrice.value * A : 0;
 
+  const isSettledMaturity =
+    p.maturitySettlement?.status === 'claimed' ||
+    p.maturitySettlement?.status === 'settled' ||
+    p.maturitySettlement?.status === 'closed';
+
   // YT unclaimed yield.
   let unclaimedYield: Valued<number> = { value: 0, quality: 'rule' };
   if (p.kind === 'yt') {
-    if (p.manual.unclaimedYield) unclaimedYield = { value: p.manual.unclaimedYield.value * A, quality: 'manual' };
+    if (isSettledMaturity) unclaimedYield = { value: 0, quality: 'rule' };
+    else if (p.manual.unclaimedYield) unclaimedYield = { value: p.manual.unclaimedYield.value * A, quality: 'manual' };
     else {
       const y = accruedYield(L, maturityMs, q, now);
       unclaimedYield = { value: y.value * A, quality: y.quality };
@@ -314,7 +320,12 @@ export function valuePosition(p: Position, q: MarketQuote | null, now = Date.now
     }
   }
 
-  const status: PositionStatus = L.units <= EPS && L.debtUnits <= EPS && L.hasExit ? 'closed' : matured ? 'matured' : 'open';
+  const status: PositionStatus =
+    (L.units <= EPS || (matured && isSettledMaturity)) && L.debtUnits <= EPS && (L.hasExit || isSettledMaturity)
+      ? 'closed'
+      : matured
+        ? 'matured'
+        : 'open';
 
   return {
     ledger: L,

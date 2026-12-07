@@ -49,16 +49,34 @@ function sum(events: PositionEvent[]): TokenSum[] {
 export function maturedSummary(p: Position, v: Valuation): MaturedSummary {
   const sorted = [...p.events].sort((a, b) => a.at.localeCompare(b.at));
   const buys = sorted.filter((e) => e.type === 'buy');
-  const exits = sorted.filter((e) => e.type === 'sell' || e.type === 'redeem');
-  const estimated = v.ledger.units > 1e-9;
+  const settlement = p.maturitySettlement;
+  const isSettled =
+    settlement?.status === 'claimed' || settlement?.status === 'settled' || settlement?.status === 'closed';
+  const exits = sorted.filter(
+    (e) =>
+      e.type === 'sell' ||
+      e.type === 'redeem' ||
+      (isSettled && (e.type === 'claim_yield' || e.type === 'claim_reward')),
+  );
+  const estimated = !isSettled && v.ledger.units > 1e-9;
   const isPT = p.kind !== 'yt';
+
+  const received: TokenSum[] =
+    isSettled && settlement && settlement.rewards.length > 0 && exits.length === 0
+      ? settlement.rewards.map((r) => ({
+          token: r.token,
+          amount: r.amount,
+          usd: r.totalUsd,
+        }))
+      : sum(exits);
+
   return {
     id: p.id,
     enteredAt: buys[0]?.at ?? null,
-    exitedAt: exits.length ? exits[exits.length - 1].at : null,
+    exitedAt: isSettled && settlement?.settledAt ? settlement.settledAt : exits.length ? exits[exits.length - 1].at : null,
     maturity: p.maturity,
     paid: sum(buys),
-    received: sum(exits),
+    received,
     estimated,
     estimateUnits: estimated ? (isPT ? v.ledger.units : 0) : null,
     estimateUsd: estimated ? v.exit.proceedsUsd : null,

@@ -121,6 +121,38 @@ export interface ValueSnapshot {
   pnlUsd: number;
 }
 
+export type MaturitySettlementStatus = 'claim_pending' | 'claimed' | 'settled' | 'closed';
+
+export interface MaturityRewardRecord {
+  token: string;
+  chain: string;
+  address?: string | null;
+  amount: number;
+  unitPriceUsd: number | null;
+  priceSource: RateSource;
+  priceUpdatedAt?: string | null;
+  totalUsd: number | null;
+  logo?: string | null;
+}
+
+export interface MaturitySettlement {
+  status: MaturitySettlementStatus;
+  settledAt: string;
+  rewards: MaturityRewardRecord[];
+  claimFeeUsd: number;
+  gasUsd: number;
+  txHash?: string;
+  note?: string;
+}
+
+export type InvestmentGoal =
+  | 'points'
+  | 'yield'
+  | 'capital_appreciation'
+  | 'points_and_yield'
+  | 'hedging'
+  | 'other';
+
 export interface Position {
   id: string;
   createdAt: string;
@@ -144,6 +176,10 @@ export interface Position {
   points: { perDay: number; multiplier: number; basis: 'unit' | 'usd'; valuePerPoint: number; name?: string; season?: number | null };
   snapshots: ValueSnapshot[];
   note: string;
+  /** Recorded maturity settlement & claimed rewards (independent from market sell). */
+  maturitySettlement?: MaturitySettlement | null;
+  /** Optional analytical investment goal (never enters financial P&L). */
+  investmentGoal?: InvestmentGoal;
 }
 
 export interface PortfolioSnapshot {
