@@ -45,13 +45,13 @@ function Select<T extends string>({ label, value, onChange, options }: { label: 
   );
 }
 
-/** A figure in the hero band's secondary row. */
+/** A figure in the hero band's secondary row — Kashi elevated mini-tile. */
 function Figure({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="min-w-0 flex flex-col gap-1 py-3 border-t border-sx-border lg:border-t-0 lg:py-0 lg:border-s lg:ps-5 lg:first:border-s-0 lg:first:ps-0">
+    <div className="min-w-0 flex flex-col gap-1 rounded-xl border border-sx-border/75 bg-sx-raised/45 px-3.5 py-2.5 transition-colors hover:border-sx-border">
       <span className="text-xs text-sx-muted">{label}</span>
-      <span className="text-base font-normal text-sx-text">{children}</span>
-      {hint && <span className="text-xs text-sx-faint">{hint}</span>}
+      <span className="text-[15px] font-medium text-sx-text leading-snug">{children}</span>
+      {hint && <span className="text-[11px] text-sx-faint leading-4">{hint}</span>}
     </div>
   );
 }
@@ -291,58 +291,66 @@ export function MaturedSection({ views, onSettle }: { views: PositionView[]; onS
   if (!rows.length) return null;
   return (
     <section className="flex flex-col gap-3 min-w-0" aria-labelledby="matured-h">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="matured-h" className="text-lg font-semibold">
-          سررسیدشده
-        </h2>
-        <span className="text-xs text-sx-muted">
-          <Num>{formatNumber(rows.length, 0)}</Num>
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <h2 id="matured-h" className="text-lg font-semibold">
+            سررسیدشده
+          </h2>
+          <span className="inline-flex items-center rounded-full border border-sx-border bg-sx-raised/60 px-2.5 py-0.5 text-xs text-sx-muted">
+            <Num>{formatNumber(rows.length, 0)}</Num>
+          </span>
+        </div>
       </div>
 
       {/* Desktop */}
       <div className="hidden md:block sx-card overflow-hidden">
-        <table className="w-full text-sm">
-          <caption className="sr-only">خلاصه‌ی پوزیشن‌های سررسیدشده</caption>
-          <thead>
-            <tr className="text-xs text-sx-muted border-b border-sx-border bg-sx-raised/40">
-              {['پوزیشن', 'تاریخ ورود', 'تاریخ خروج', 'ارز ورودی', 'مقدار خروجی', 'سود و زیان', ...(onSettle ? ['عملیات'] : [])].map((h) => (
-                <th key={h} scope="col" className="px-4 py-3 font-normal text-right">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ x, m }) => (
-              <tr key={m.id} className="border-b border-sx-border last:border-b-0 align-top">
-                <td className="px-4 py-3">
-                  <Link href={`/portfolio/${encodeURIComponent(x.p.id)}`} className="block">
-                    <MarketIdentity p={x.p} size={32} />
-                  </Link>
-                </td>
-                <td className="px-4 py-3 whitespace-nowrap">{m.enteredAt ? formatDateTime(m.enteredAt) : '—'}</td>
-                <td className="px-4 py-3 whitespace-nowrap">{exitDate(m)}</td>
-                <td className="px-4 py-3">
-                  <Tokens list={m.paid} />
-                </td>
-                <td className="px-4 py-3">
-                  <Out m={m} asset={x.p.assetSymbol} />
-                </td>
-                <td className="px-4 py-3 max-w-[14rem]">
-                  <MaturedPnl m={m} asset={x.p.assetSymbol} drop={airdropOf(x)} />
-                </td>
-                {onSettle && (
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <button type="button" onClick={() => onSettle(x)} className={m.estimated ? btn.secondary : btn.ghost}>
-                      {m.estimated ? 'ثبت تسویه سررسید و پاداش' : 'ویرایش تسویه'}
-                    </button>
-                  </td>
-                )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[54rem] text-sm">
+            <caption className="sr-only">خلاصه‌ی پوزیشن‌های سررسیدشده</caption>
+            <thead>
+              <tr className="text-xs text-sx-muted border-b border-sx-border bg-sx-raised/40">
+                {['پوزیشن', 'تاریخ ورود', 'تاریخ خروج', 'ارز ورودی', 'مقدار خروجی', 'سود و زیان', ...(onSettle ? ['عملیات'] : [])].map((h) => (
+                  <th key={h} scope="col" className="px-3 py-3 font-normal text-right whitespace-nowrap">
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map(({ x, m }) => (
+                <tr key={m.id} className="border-b border-sx-border last:border-b-0 align-top hover:bg-sx-raised/35 transition-colors">
+                  <td className="px-3 py-3">
+                    <Link href={`/portfolio/${encodeURIComponent(x.p.id)}`} className="block">
+                      <MarketIdentity p={x.p} size={32} />
+                    </Link>
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">{m.enteredAt ? formatDateTime(m.enteredAt) : '—'}</td>
+                  <td className="px-3 py-3 whitespace-nowrap">{exitDate(m)}</td>
+                  <td className="px-3 py-3">
+                    <Tokens list={m.paid} />
+                  </td>
+                  <td className="px-3 py-3">
+                    <Out m={m} asset={x.p.assetSymbol} />
+                  </td>
+                  <td className="px-3 py-3 max-w-[14rem]">
+                    <MaturedPnl m={m} asset={x.p.assetSymbol} drop={airdropOf(x)} />
+                  </td>
+                  {onSettle && (
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => onSettle(x)}
+                        className={`${m.estimated ? btn.secondary : btn.ghost} !min-h-9 !px-3 !text-xs whitespace-nowrap`}
+                      >
+                        {m.estimated ? 'ثبت تسویه سررسید و پاداش' : 'ویرایش تسویه'}
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Mobile */}
@@ -440,11 +448,35 @@ export default function Portfolio() {
     setMessage(n === null ? 'فایل پشتیبان معتبر نیست.' : `${formatNumber(n, 0)} پوزیشن بازیابی شد.`);
   };
 
+  const activeFilterCount = Object.values(f).filter((v) => v !== 'all').length;
+
   if (positions === null) {
     return (
-      <main className="sx grid place-items-center py-24 text-sx-muted">
-        <Loader2 className="animate-spin" />
-      </main>
+      <SxPage>
+        <div className="flex items-center justify-between gap-3 animate-pulse">
+          <div className="flex flex-col gap-2">
+            <div className="h-7 w-36 rounded-lg bg-sx-raised/70" />
+            <div className="h-5 w-28 rounded-full bg-sx-raised/50" />
+          </div>
+          <div className="h-11 w-36 rounded-xl bg-sx-raised/70" />
+        </div>
+        <div className="spotlight p-5 md:p-7 flex flex-col gap-5 animate-pulse">
+          <div className="flex justify-between items-end gap-4">
+            <div className="h-10 w-44 rounded-lg bg-sx-raised/70" />
+            <div className="h-8 w-36 rounded-lg bg-sx-raised/60" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-sx-border pt-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="h-16 rounded-xl bg-sx-raised/60" />
+            ))}
+          </div>
+        </div>
+        <div className="sx-card p-5 flex flex-col gap-3 animate-pulse">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-14 rounded-xl bg-sx-raised/50" />
+          ))}
+        </div>
+      </SxPage>
     );
   }
 
@@ -465,23 +497,25 @@ export default function Portfolio() {
   return (
     <SxPage>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
           <h1 className="page-title">پرتفوی من</h1>
-          <span className="text-xs text-sx-faint inline-flex items-center gap-1.5">
-            {refreshing ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <span className={`size-1.5 rounded-full ${updatedAt ? 'bg-sx-green' : 'bg-sx-faint'}`} aria-hidden />}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sx-border bg-sx-surface/80 px-2.5 py-0.5 text-xs text-sx-muted w-fit">
+            {refreshing ? <Loader2 size={12} className="animate-spin text-sx-accent" aria-hidden /> : <span className={`size-1.5 rounded-full ${updatedAt ? 'bg-sx-green' : 'bg-sx-faint'}`} aria-hidden />}
             {updatedAt ? <>به‌روز {formatAgo(updatedAt)}</> : views.length ? 'در حال دریافت قیمت‌ها' : 'بدون پوزیشن'}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={refresh} disabled={refreshing} className={btn.ghost} aria-label="تازه‌سازی">
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden />
-          </button>
-          <button type="button" onClick={doExport} disabled={!views.length} className={btn.ghost} aria-label="دریافت فایل پشتیبان" title="پشتیبان">
-            <Download size={16} aria-hidden />
-          </button>
-          <button type="button" onClick={() => fileRef.current?.click()} className={btn.ghost} aria-label="بازیابی از فایل" title="بازیابی">
-            <Upload size={16} aria-hidden />
-          </button>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-0.5 rounded-xl border border-sx-border bg-sx-surface/75 p-0.5">
+            <button type="button" onClick={refresh} disabled={refreshing} className={`${btn.ghost} !min-h-9 !px-2.5`} aria-label="تازه‌سازی" title="تازه‌سازی قیمت‌ها">
+              <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} aria-hidden />
+            </button>
+            <button type="button" onClick={doExport} disabled={!views.length} className={`${btn.ghost} !min-h-9 !px-2.5`} aria-label="دریافت فایل پشتیبان" title="پشتیبان">
+              <Download size={15} aria-hidden />
+            </button>
+            <button type="button" onClick={() => fileRef.current?.click()} className={`${btn.ghost} !min-h-9 !px-2.5`} aria-label="بازیابی از فایل" title="بازیابی">
+              <Upload size={15} aria-hidden />
+            </button>
+          </div>
           {fileInput}
           <Link href="/portfolio/new" className={btn.primary}>
             <Plus size={16} aria-hidden /> ثبت پوزیشن
@@ -517,7 +551,7 @@ export default function Portfolio() {
                 <Pnl usd={totals.pnlUsd} pct={totals.pnlPct} size="lg" />
               </div>
             </div>
-            <div className="grid grid-cols-3 lg:grid-cols-6 gap-x-5 gap-y-1 border-t border-sx-border pt-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-sx-border pt-5">
               <Figure label="سرمایه">
                 <Usd x={totals.investedUsd} />
               </Figure>
@@ -538,7 +572,7 @@ export default function Portfolio() {
               </Figure>
             </div>
             {airdropTotals.programs > 0 && (
-              <div className="grid grid-cols-2 gap-x-6 border-t border-sx-border pt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-sx-border pt-4">
                 <Figure label="ایردراپ" hint={airdropTotals.unknown ? `${formatNumber(airdropTotals.unknown, 0)} برنامه بدون قیمت، حساب نشده` : 'فروخته‌شده + باقی‌مانده به قیمت روز'}>
                   <Pnl usd={airdropTotals.usd} size="sm" word={false} />
                 </Figure>
@@ -560,20 +594,27 @@ export default function Portfolio() {
 
           <section className="flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-medium">
-                پوزیشن‌ها{' '}
-                <span className="text-xs text-sx-muted font-normal">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-lg font-medium">پوزیشن‌ها</h2>
+                <span className="inline-flex items-center rounded-full border border-sx-border bg-sx-raised/60 px-2.5 py-0.5 text-xs text-sx-muted">
                   <Num>{formatNumber(open, 0)}</Num> باز · <Num>{formatNumber(views.length, 0)}</Num> کل
                 </span>
-              </h2>
+              </div>
               {views.length > 3 && (
-                <button type="button" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} className={btn.ghost}>
-                  <SlidersHorizontal size={15} aria-hidden /> فیلتر
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {activeFilterCount > 0 && (
+                    <button type="button" onClick={() => setF(ALL)} className={`${btn.ghost} !text-xs text-sx-accent`}>
+                      پاک کردن فیلترها (<Num>{formatNumber(activeFilterCount, 0)}</Num>)
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} className={btn.ghost}>
+                    <SlidersHorizontal size={15} aria-hidden /> فیلتر
+                  </button>
+                </div>
               )}
             </div>
             {showFilters && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 rounded-xl border border-sx-border bg-sx-raised/35 p-3">
                 <Select label="پلتفرم" value={f.protocol} onChange={(protocol) => setF({ ...f, protocol })} options={[{ value: 'all', label: 'همه' }, ...options.protocols.map((p) => ({ value: p, label: protocols[p].name }))]} />
                 <Select label="شبکه" value={f.chain} onChange={(chain) => setF({ ...f, chain })} options={[{ value: 'all', label: 'همه' }, ...options.chains.map((c) => ({ value: c, label: chainFa(c) }))]} />
                 <Select label="دارایی" value={f.asset} onChange={(asset) => setF({ ...f, asset })} options={[{ value: 'all', label: 'همه' }, ...options.assets.map((a) => ({ value: a, label: a }))]} />

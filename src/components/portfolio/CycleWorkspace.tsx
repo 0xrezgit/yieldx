@@ -202,63 +202,117 @@ export function CycleWorkspace({
           label="بخش‌های چرخه سرمایه"
           options={[
             { id: 'overview', label: <><Activity size={14} /> نمای کلی</> },
-            { id: 'projects', label: <><Layers size={14} /> پروژه‌ها و بازارها</> },
+            {
+              id: 'projects',
+              label: (
+                <>
+                  <Layers size={14} /> پروژه‌ها و بازارها
+                  {computed.marketReports.length > 0 && (
+                    <span className="rounded-full bg-sx-raised px-1.5 py-0.5 text-[11px] text-sx-muted">
+                      <Num>{formatNumber(computed.marketReports.length, 0)}</Num>
+                    </span>
+                  )}
+                </>
+              ),
+            },
             { id: 'timeline', label: <><History size={14} /> مسیر سرمایه</> },
-            { id: 'assets', label: <><Coins size={14} /> دارایی‌های نگهداری‌شده</> },
+            {
+              id: 'assets',
+              label: (
+                <>
+                  <Coins size={14} /> دارایی‌های نگهداری‌شده
+                  {computed.heldAssets.length > 0 && (
+                    <span className="rounded-full bg-sx-accent/15 px-1.5 py-0.5 text-[11px] text-sx-accent">
+                      <Num>{formatNumber(computed.heldAssets.length, 0)}</Num>
+                    </span>
+                  )}
+                </>
+              ),
+            },
             { id: 'operations', label: <><ArrowLeftRight size={14} /> ثبت عملیات و دفتر کل</> },
-            { id: 'points', label: <><Award size={14} /> پوینت‌ها</> },
+            {
+              id: 'points',
+              label: (
+                <>
+                  <Award size={14} /> پوینت‌ها
+                  {mergedCycleData.pointsSeasons.length > 0 && (
+                    <span className="rounded-full bg-sx-raised px-1.5 py-0.5 text-[11px] text-sx-muted">
+                      <Num>{formatNumber(mergedCycleData.pointsSeasons.length, 0)}</Num>
+                    </span>
+                  )}
+                </>
+              ),
+            },
           ]}
         />
       </div>
 
       {showFilters && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 rounded-xl border border-sx-border bg-sx-raised/30 p-3">
-          <SelectField
-            label="پروژه"
-            value={filters.projectId ?? 'all'}
-            onChange={(projectId) => setFilters((f) => ({ ...f, projectId }))}
-            options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.projects.map((p) => ({ value: p.id, label: p.name }))]}
-          />
-          <SelectField
-            label="چرخه"
-            value={filters.cycleId ?? 'all'}
-            onChange={(cycleId) => setFilters((f) => ({ ...f, cycleId }))}
-            options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.cycles.map((c) => ({ value: c.id, label: c.name }))]}
-          />
-          <SelectField
-            label="بازار"
-            value={filters.marketId ?? 'all'}
-            onChange={(marketId) => setFilters((f) => ({ ...f, marketId }))}
-            options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.markets.map((m) => ({ value: m.id, label: m.name }))]}
-          />
-          <SelectField
-            label="توکن"
-            value={filters.tokenSymbol ?? 'all'}
-            onChange={(tokenSymbol) => setFilters((f) => ({ ...f, tokenSymbol }))}
-            options={[{ value: 'all', label: 'همه' }, ...filterOptions.tokens.map((t) => ({ value: t, label: t }))]}
-          />
-          <SelectField
-            label="شبکه"
-            value={filters.chain ?? 'all'}
-            onChange={(chain) => setFilters((f) => ({ ...f, chain }))}
-            options={[{ value: 'all', label: 'همه' }, ...filterOptions.chains.map((c) => ({ value: c, label: chainFa(c) }))]}
-          />
-          <DateField label="از تاریخ" value={filters.fromDate ?? ''} onChange={(fromDate) => setFilters((f) => ({ ...f, fromDate }))} />
+        <div className="flex flex-col gap-2.5 rounded-xl border border-sx-border bg-sx-raised/35 p-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <SelectField
+              label="پروژه"
+              value={filters.projectId ?? 'all'}
+              onChange={(projectId) => setFilters((f) => ({ ...f, projectId }))}
+              options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.projects.map((p) => ({ value: p.id, label: p.name }))]}
+            />
+            <SelectField
+              label="چرخه"
+              value={filters.cycleId ?? 'all'}
+              onChange={(cycleId) => setFilters((f) => ({ ...f, cycleId }))}
+              options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.cycles.map((c) => ({ value: c.id, label: c.name }))]}
+            />
+            <SelectField
+              label="بازار"
+              value={filters.marketId ?? 'all'}
+              onChange={(marketId) => setFilters((f) => ({ ...f, marketId }))}
+              options={[{ value: 'all', label: 'همه' }, ...mergedCycleData.markets.map((m) => ({ value: m.id, label: m.name }))]}
+            />
+            <SelectField
+              label="توکن"
+              value={filters.tokenSymbol ?? 'all'}
+              onChange={(tokenSymbol) => setFilters((f) => ({ ...f, tokenSymbol }))}
+              options={[{ value: 'all', label: 'همه' }, ...filterOptions.tokens.map((t) => ({ value: t, label: t }))]}
+            />
+            <SelectField
+              label="شبکه"
+              value={filters.chain ?? 'all'}
+              onChange={(chain) => setFilters((f) => ({ ...f, chain }))}
+              options={[{ value: 'all', label: 'همه' }, ...filterOptions.chains.map((c) => ({ value: c, label: chainFa(c) }))]}
+            />
+            <DateField label="از تاریخ" value={filters.fromDate ?? ''} onChange={(fromDate) => setFilters((f) => ({ ...f, fromDate }))} />
+          </div>
+          {(filters.projectId !== 'all' || filters.cycleId !== 'all' || filters.marketId !== 'all' || filters.tokenSymbol !== 'all' || filters.chain !== 'all' || filters.fromDate) && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() =>
+                  setFilters({ projectId: 'all', cycleId: 'all', tokenSymbol: 'all', chain: 'all', marketId: 'all', fromDate: '', toDate: '' })
+                }
+                className={`${btn.ghost} !min-h-8 !text-xs text-sx-accent`}
+              >
+                پاک کردن فیلترها
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {tab === 'overview' && (
         <div className="flex flex-col gap-5">
           {summary.isIncomplete && (
-            <div className="rounded-lg border border-sx-orange/40 bg-sx-orange/10 px-4 py-2.5 text-xs text-sx-orange">
+            <div className="rounded-xl border border-sx-orange/45 bg-sx-orange/10 px-4 py-2.5 text-xs text-sx-orange leading-6">
               برخی دارایی‌ها یا پاداش‌ها قیمت‌گذاری نشده‌اند (<Num>{formatNumber(summary.unpricedCount, 0)}</Num> مورد بدون قیمت)؛ بنابراین سود و زیان خالص به‌صورت ناقص یا نیازمند قیمت‌گذاری است و صفر فرض نشده است.
             </div>
           )}
 
           {/* Independent YT Portfolio Summary */}
-          <div className="flex flex-col gap-3 rounded-xl border border-sx-border bg-sx-raised/25 p-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-sx-accent/30 bg-gradient-to-b from-sx-accent/[0.06] to-sx-raised/25 p-4 md:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-sx-text">شاخص مستقل سرمایه‌گذاری‌های YT</h3>
+              <h3 className="text-sm font-semibold text-sx-text flex items-center gap-2">
+                <Sparkles size={15} className="text-sx-accent shrink-0" aria-hidden />
+                شاخص مستقل سرمایه‌گذاری‌های YT
+              </h3>
               <div className="flex items-center gap-1.5 text-xs">
                 <Chip tone="accent"><Num>{formatNumber(ytSummary.activeMarketsCount, 0)}</Num> فعال</Chip>
                 <Chip tone="warning"><Num>{formatNumber(ytSummary.expiredMarketsCount, 0)}</Num> منقضی / در انتظار Claim</Chip>
@@ -377,7 +431,12 @@ export function CycleWorkspace({
       {tab === 'projects' && (
         <div className="flex flex-col gap-4">
           {computed.projectReports.length === 0 ? (
-            <p className="text-sm text-sx-muted py-6 text-center">هنوز پروژه‌ای در چرخه ثبت نشده است. از بخش «ثبت عملیات» اولین پروژه و بازار YT را ثبت کنید.</p>
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
+                <Layers size={18} aria-hidden />
+              </span>
+              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز پروژه‌ای در چرخه ثبت نشده است. از بخش «ثبت عملیات» اولین پروژه و بازار YT را ثبت کنید.</p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {computed.projectReports.map((pr) => (
@@ -546,7 +605,12 @@ export function CycleWorkspace({
       {tab === 'timeline' && (
         <div className="flex flex-col gap-4">
           {computed.activeEvents.length === 0 ? (
-            <p className="text-sm text-sx-muted py-6 text-center">هنوز رویدادی برای نمایش مسیر سرمایه ثبت نشده است.</p>
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
+                <History size={18} aria-hidden />
+              </span>
+              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز رویدادی برای نمایش مسیر سرمایه ثبت نشده است.</p>
+            </div>
           ) : (
             <ol className="relative border-r border-sx-border pr-5 flex flex-col gap-3">
               {computed.activeEvents.map((ev) => (
@@ -608,7 +672,12 @@ export function CycleWorkspace({
       {tab === 'assets' && (
         <div className="flex flex-col gap-4">
           {computed.heldAssets.length === 0 ? (
-            <p className="text-sm text-sx-muted py-6 text-center">در حال حاضر موجودی نگهداری‌شده‌ای در پرتفوی چرخه وجود ندارد. پس از ثبت Claim در «ثبت تسویه سررسید و پاداش»، دارایی دریافتی به‌صورت خودکار اینجا اضافه می‌شود.</p>
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
+                <Coins size={18} aria-hidden />
+              </span>
+              <p className="text-sm text-sx-muted max-w-md leading-7">در حال حاضر موجودی نگهداری‌شده‌ای در پرتفوی چرخه وجود ندارد. پس از ثبت Claim در «ثبت تسویه سررسید و پاداش»، دارایی دریافتی به‌صورت خودکار اینجا اضافه می‌شود.</p>
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
               {computed.heldAssets.map((ha) => {
@@ -755,7 +824,12 @@ export function CycleWorkspace({
           </div>
 
           {mergedCycleData.pointsSeasons.length === 0 ? (
-            <p className="text-sm text-sx-muted py-6 text-center">هنوز پوینتی ثبت نشده است.</p>
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
+                <Award size={18} aria-hidden />
+              </span>
+              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز پوینتی ثبت نشده است.</p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {mergedCycleData.pointsSeasons.map((ps) => (
