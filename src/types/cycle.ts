@@ -52,6 +52,14 @@ export interface CycleProject {
   updatedAt: string;
 }
 
+export type InvestmentGoal =
+  | 'points'
+  | 'yield'
+  | 'capital_appreciation'
+  | 'points_and_yield'
+  | 'hedging'
+  | 'other';
+
 export interface CycleMarket {
   id: string;
   projectId: string;
@@ -61,12 +69,15 @@ export interface CycleMarket {
   underlyingAsset: string;
   chain: string;
   tokenAddress?: string | null;
+  icon?: string | null;
   startDate: string;
   maturityDate: string;
   status: MarketStatus;
   manualPriceUsd?: number | null;
   manualPriceAt?: string | null;
   linkedPositionId?: string | null;
+  legacyPositionId?: string | null;
+  investmentGoal?: InvestmentGoal;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -134,6 +145,10 @@ export interface FinancialEvent {
   sourceAllocations?: SourceAllocation[];
   /** For reversal_adjustment: ID of the event being reversed/corrected */
   reversedEventId?: string | null;
+  /** Optional analytical investment goal (never enters financial P&L) */
+  investmentGoal?: InvestmentGoal;
+  /** Optional legacy PositionEvent ID so synced events are never duplicated */
+  legacyEventId?: string | null;
   note: string;
 }
 
