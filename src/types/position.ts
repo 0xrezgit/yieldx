@@ -1,6 +1,7 @@
 import type { ProtocolId } from './protocol';
 import type { AirdropProgram } from './airdrop';
 import type { EarnPosition } from './earn';
+import type { CapitalCycleState } from './cycle';
 
 /**
  * Real positions the user has actually entered (or plans to enter), recorded as
@@ -153,8 +154,8 @@ export interface PortfolioSnapshot {
 }
 
 export interface PortfolioFile {
-  /** 2 adds lending / vault / fixed / loop / LP positions (`earn`); version 1 files still import. */
-  version: 1 | 2;
+  /** 2 adds lending / vault / fixed / loop / LP positions (`earn`); 3 adds `cycleData`; version 1 & 2 files still import. */
+  version: 1 | 2 | 3;
   exportedAt: string;
   positions: Position[];
   history: PortfolioSnapshot[];
@@ -162,6 +163,8 @@ export interface PortfolioFile {
   airdrops?: AirdropProgram[];
   /** Lending, vault, fixed-rate, loop, LP and borrow positions (version 2). */
   earn?: EarnPosition[];
+  /** Comprehensive YT investment cycle, rewards, conversions, lineage & points (version 3). */
+  cycleData?: CapitalCycleState;
 }
 
 export const emptyManual = (): ManualMarks => ({ tokenPrice: null, assetUsd: null, unclaimedYield: null });
