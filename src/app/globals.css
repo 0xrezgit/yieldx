@@ -72,23 +72,24 @@
  */
 :root {
   color-scheme: dark;
-  --c-bg: #070b11;
-  --c-surface: #0e141c;
-  --c-raised: #151d28;
-  --c-hover: #1d2734;
-  --c-border: #1a2330;
-  --c-border-strong: #293547;
-  --c-control-border: #5a6779;
-  --c-text: #f1f5f9;
-  --c-secondary: #c3cdd9;
-  --c-muted: #8794a6;
-  --c-accent: #7dd3fc;
-  --c-brand: #38bdf8;
-  --c-on-brand: #04121c;
-  --c-success: #4ade80;
+  /* Kashi v2.30+ Dark Palette (WCAG 2.2 AA) — Persian Turquoise + Deep Slate */
+  --c-bg: #090d16;
+  --c-surface: #111827;
+  --c-raised: #192233;
+  --c-hover: #222e42;
+  --c-border: #1f2937;
+  --c-border-strong: #334155;
+  --c-control-border: #475569;
+  --c-text: #f8fafc;
+  --c-secondary: #cbd5e1;
+  --c-muted: #94a3b8;
+  --c-accent: #2dd4bf;
+  --c-brand: #14b8a6;
+  --c-on-brand: #042f2e;
+  --c-success: #34d399;
   --c-danger: #fb7185;
-  --c-warning: #facc15;
-  --c-info: #a78bfa;
+  --c-warning: #fbbf24;
+  --c-info: #818cf8;
   --c-st-pt: #60a5fa;
   --c-st-loop: #c4b5fd;
   --c-st-yt: #2dd4bf;
@@ -97,7 +98,7 @@
   --space-page-x: 1rem;
   --header-h: 3.25rem;
   --bottom-nav-h: 4rem;
-  --focus-ring: 0 0 0 2px var(--c-bg), 0 0 0 4px rgb(125 211 252 / 0.7);
+  --focus-ring: 0 0 0 2px var(--c-bg), 0 0 0 4px rgb(45 212 191 / 0.72);
 }
 
 @media (min-width: 1024px) {
@@ -340,11 +341,12 @@ details > summary::-webkit-details-marker {
   color: var(--c-secondary);
 }
 
-/* Surfaces: a step of luminance and a hairline border — no shadow on dark. */
+/* Surfaces: Kashi elevation stacking with hairline border and subtle top highlight. */
 .sx-card {
   background: var(--c-surface);
   border: 1px solid var(--c-border);
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
 }
 .sx-lift {
   transition: border-color 150ms ease-out, background-color 150ms ease-out;
@@ -591,15 +593,16 @@ details > summary::-webkit-details-marker {
   }
 }
 
-/* The page's one answer (best pick): a soft sky glow from the start corner and a tinted border. */
+/* The page's one answer (best pick): Kashi turquoise soft glow from the start corner and a tinted border. */
 .spotlight {
   position: relative;
   border-radius: 18px;
-  border: 1px solid rgb(56 189 248 / 0.3);
+  border: 1px solid rgb(45 212 191 / 0.32);
   background:
-    radial-gradient(120% 140% at 100% 0%, rgb(56 189 248 / 0.13), transparent 55%),
-    radial-gradient(90% 120% at 0% 100%, rgb(74 222 128 / 0.06), transparent 60%),
+    radial-gradient(120% 140% at 100% 0%, rgb(20 184 166 / 0.14), transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, rgb(52 211 153 / 0.06), transparent 60%),
     var(--c-surface);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
 /*

@@ -29,26 +29,26 @@ export const TONE_TEXT: Record<Tone, string> = {
 };
 
 const TONE_CHIP: Record<Tone, string> = {
-  success: 'text-sx-green bg-sx-green/12',
-  warning: 'text-sx-orange bg-sx-orange/12',
-  danger: 'text-sx-red bg-sx-red/12',
-  info: 'text-sx-blue bg-sx-blue/12',
-  muted: 'text-sx-muted bg-sx-raised',
-  accent: 'text-sx-accent bg-sx-accent/15',
+  success: 'text-sx-green bg-sx-green/12 border border-sx-green/25',
+  warning: 'text-sx-orange bg-sx-orange/12 border border-sx-orange/25',
+  danger: 'text-sx-red bg-sx-red/12 border border-sx-red/25',
+  info: 'text-sx-blue bg-sx-blue/12 border border-sx-blue/25',
+  muted: 'text-sx-muted bg-sx-raised border border-sx-border/70',
+  accent: 'text-sx-accent bg-sx-accent/12 border border-sx-accent/25',
 };
 
 export const btn = {
   primary:
-    'tap inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-lg bg-sx-primary text-on-brand text-[15px] font-semibold hover:brightness-110 transition disabled:opacity-40 disabled:cursor-not-allowed',
+    'tap inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl bg-sx-primary text-on-brand text-[15px] font-semibold hover:brightness-110 transition disabled:opacity-40 disabled:cursor-not-allowed',
   secondary:
-    'tap inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-lg border border-sx-accent/70 text-sx-text text-[15px] hover:bg-sx-accent/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
+    'tap inline-flex items-center justify-center gap-2 min-h-10 px-3.5 rounded-xl border border-sx-accent/55 bg-sx-accent/8 text-sx-text text-sm font-medium hover:bg-sx-accent/18 transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
   ghost:
-    'tap inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-lg text-sx-muted text-sm hover:text-sx-text hover:bg-sx-raised transition-colors disabled:opacity-40',
-  danger: 'tap inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg text-sx-red text-sm hover:bg-sx-red/10 transition-colors',
+    'tap inline-flex items-center justify-center gap-1.5 min-h-10 px-3 rounded-xl text-sx-muted text-sm hover:text-sx-text hover:bg-sx-raised transition-colors disabled:opacity-40',
+  danger: 'tap inline-flex items-center gap-1.5 min-h-10 px-3 rounded-xl text-sx-red text-sm hover:bg-sx-red/10 transition-colors',
 };
 
 export function Chip({ tone = 'muted', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`inline-flex items-center gap-1 h-[22px] px-2 rounded text-xs font-medium whitespace-nowrap ${TONE_CHIP[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1 h-[23px] px-2.5 rounded-full text-xs font-medium whitespace-nowrap ${TONE_CHIP[tone]}`}>{children}</span>;
 }
 
 /** Amount in dollars: Persian digits, the word «دلار» after the number. */
@@ -158,8 +158,9 @@ export function Disclosure({ title, icon, badge, defaultOpen = false, children }
 }
 
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { id: T; label: ReactNode }[]; label: string }) {
+  const scroll = options.length > 4;
   return (
-    <div className="seg seg-fit" role="radiogroup" aria-label={label}>
+    <div className={`seg ${scroll ? 'seg-scroll strip' : 'seg-fit'}`} role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.id}
@@ -167,7 +168,7 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
           role="radio"
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
-          className="tap min-h-9 text-sm"
+          className="tap min-h-10 text-sm px-3"
         >
           {o.label}
         </button>
@@ -184,10 +185,10 @@ export function MarketIdentity({ p, size = 44 }: { p: Pick<Position, 'protocol' 
 
 const ALERT_ICON = { danger: ShieldAlert, warning: AlertTriangle, info: Info, success: CheckCircle2 };
 const ALERT_CLS = {
-  danger: 'border-sx-red text-sx-red',
-  warning: 'border-sx-orange text-sx-orange',
-  info: 'border-sx-blue text-sx-blue',
-  success: 'border-sx-green text-sx-green',
+  danger: 'border-sx-red/60 bg-sx-red/8 text-sx-red',
+  warning: 'border-sx-orange/60 bg-sx-orange/8 text-sx-orange',
+  info: 'border-sx-blue/60 bg-sx-blue/8 text-sx-blue',
+  success: 'border-sx-green/60 bg-sx-green/8 text-sx-green',
 };
 
 export function AlertList({ alerts }: { alerts: Alert[] }) {
@@ -197,9 +198,9 @@ export function AlertList({ alerts }: { alerts: Alert[] }) {
       {alerts.map((a, i) => {
         const Icon = ALERT_ICON[a.level];
         return (
-          <li key={i} className={`flex items-start gap-2.5 rounded-md border-r-2 bg-sx-surface px-4 py-2.5 text-sm ${ALERT_CLS[a.level]}`}>
+          <li key={i} className={`flex items-start gap-2.5 rounded-xl border border-s-2 px-4 py-3 text-sm ${ALERT_CLS[a.level]}`}>
             <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />
-            <span className="text-sx-text font-light">{a.text}</span>
+            <span className="text-sx-text leading-6">{a.text}</span>
           </li>
         );
       })}
@@ -239,21 +240,47 @@ export function SnapshotChart({ points, label, gapMs = 3 * 86_400_000 }: { point
   const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * (W - 8) + 4;
   const y = (v: number) => H - 10 - ((v - lo) / (hi - lo)) * (H - 20);
   let d = '';
+  let areaD = '';
+  let segStartX = x(pts[0].t);
   pts.forEach((p, i) => {
+    const px = x(p.t);
+    const py = y(p.y);
     const gap = i > 0 && p.t - pts[i - 1].t > gapMs;
-    d += `${i === 0 || gap ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.y).toFixed(1)} `;
+    if (i === 0 || gap) {
+      if (i > 0) {
+        areaD += `L${x(pts[i - 1].t).toFixed(1)},${H - 6} L${segStartX.toFixed(1)},${H - 6} Z `;
+      }
+      segStartX = px;
+      d += `M${px.toFixed(1)},${py.toFixed(1)} `;
+      areaD += `M${px.toFixed(1)},${py.toFixed(1)} `;
+    } else {
+      d += `L${px.toFixed(1)},${py.toFixed(1)} `;
+      areaD += `L${px.toFixed(1)},${py.toFixed(1)} `;
+    }
   });
+  areaD += `L${x(pts[pts.length - 1].t).toFixed(1)},${H - 6} L${segStartX.toFixed(1)},${H - 6} Z`;
   const up = pts[pts.length - 1].y >= pts[0].y;
   const color = up ? 'var(--c-success)' : 'var(--c-danger)';
+  const gradId = up ? 'sx-chart-up' : 'sx-chart-down';
+  const last = pts[pts.length - 1];
   return (
     <figure className="flex flex-col gap-2">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-44" role="img" aria-label={label} preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={color} stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
         {[0.25, 0.5, 0.75].map((f) => (
           <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} stroke="var(--c-border)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         ))}
         {lo < 0 && hi > 0 && <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--c-secondary)" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
-        <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-        {pts.length <= 60 && pts.map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.y)} r="2.5" fill={color} />)}
+        <path d={areaD} fill={`url(#${gradId})`} />
+        <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+        {pts.length <= 60 && pts.map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.y)} r="2.2" fill={color} />)}
+        <circle cx={x(last.t)} cy={y(last.y)} r="4" fill={color} fillOpacity="0.25" />
+        <circle cx={x(last.t)} cy={y(last.y)} r="2.5" fill={color} />
       </svg>
       <figcaption className="flex justify-between gap-2 text-xs text-sx-faint">
         <span>{formatDate(new Date(t0).toISOString())}</span>
@@ -278,8 +305,8 @@ export function ShareBars({ slices, name }: { slices: { key: string; share: numb
               <Num>{formatPercent(s.share, 1)}</Num> · <Usd x={s.valueUsd} digits={0} />
             </span>
           </div>
-          <div className="h-1.5 rounded-full bg-sx-raised overflow-hidden" dir="ltr">
-            <div className={`h-full rounded-full ${s.share >= 50 ? 'bg-sx-orange' : 'bg-sx-accent'}`} style={{ width: `${Math.max(2, s.share)}%` }} />
+          <div className="h-2 rounded-full bg-sx-raised/80 overflow-hidden" dir="ltr">
+            <div className={`h-full rounded-full transition-all duration-500 ease-out ${s.share >= 50 ? 'bg-sx-orange' : 'bg-sx-accent'}`} style={{ width: `${Math.max(2, s.share)}%` }} />
           </div>
         </li>
       ))}
