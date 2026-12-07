@@ -1,4 +1,5 @@
 import { boolean, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import type { PortfolioFile } from '../../types/position';
 
 export const scenarios = pgTable('scenarios', {
   id: text('id').primaryKey(),
@@ -30,6 +31,14 @@ export const verifyCache = pgTable(
   (t) => [primaryKey({ columns: [t.kind, t.key] })],
 );
 
+/** Single-user synced portfolio & YT capital cycle state (MacBook + iPhone sync). */
+export const portfolioState = pgTable('portfolio_state', {
+  id: text('id').primaryKey(),
+  data: jsonb('data').$type<PortfolioFile>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export type Scenario = typeof scenarios.$inferSelect;
 export type NewScenario = typeof scenarios.$inferInsert;
 export type AlertRuleRow = typeof alertRules.$inferSelect;
+export type PortfolioStateRow = typeof portfolioState.$inferSelect;
