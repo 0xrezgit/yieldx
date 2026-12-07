@@ -17,6 +17,7 @@ import type { PositionStatus } from '../../lib/portfolio/valuation';
 import { Num } from '../ui/num';
 import { EarnSection } from './EarnSection';
 import { CycleWorkspace } from './CycleWorkspace';
+import { MaturitySettlementModal } from './MaturitySettlementModal';
 import { AlertList, btn, Disclosure, MarketIdentity, NoWalletNote, Panel, Pnl, QualityBadge, ShareBars, SnapshotChart, StatusBadge, SxPage, Usd } from './parts';
 
 interface Filters {
@@ -282,7 +283,7 @@ const exitDate = (m: MaturedSummary) =>
  * in, what came out, and the P&L. Only recorded events count; an exit that isn't
  * recorded yet is shown as an estimate and labelled.
  */
-export function MaturedSection({ views }: { views: PositionView[] }) {
+export function MaturedSection({ views, onSettle }: { views: PositionView[]; onSettle?: (x: PositionView) => void }) {
   const rows = views
     .filter((x) => x.v.matured)
     .map((x) => ({ x, m: maturedSummary(x.p, x.v) }))
@@ -305,7 +306,7 @@ export function MaturedSection({ views }: { views: PositionView[] }) {
           <caption className="sr-only">خلاصه‌ی پوزیشن‌های سررسیدشده</caption>
           <thead>
             <tr className="text-xs text-sx-muted border-b border-sx-border bg-sx-raised/40">
-              {['پوزیشن', 'تاریخ ورود', 'تاریخ خروج', 'ارز ورودی', 'مقدار خروجی', 'سود و زیان'].map((h) => (
+              {['پوزیشن', 'تاریخ ورود', 'تاریخ خروج', 'ارز ورودی', 'مقدار خروجی', 'سود و زیان', ...(onSettle ? ['عملیات'] : [])].map((h) => (
                 <th key={h} scope="col" className="px-4 py-3 font-normal text-right">
                   {h}
                 </th>
@@ -331,6 +332,13 @@ export function MaturedSection({ views }: { views: PositionView[] }) {
                 <td className="px-4 py-3 max-w-[14rem]">
                   <MaturedPnl m={m} asset={x.p.assetSymbol} drop={airdropOf(x)} />
                 </td>
+                {onSettle && (
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <button type="button" onClick={() => onSettle(x)} className={m.estimated ? btn.secondary : btn.ghost}>
+                      {m.estimated ? 'ثبت تسویه سررسید و پاداش' : 'ویرایش تسویه'}
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -372,6 +380,11 @@ export function MaturedSection({ views }: { views: PositionView[] }) {
                 </dd>
               </div>
             </dl>
+            {onSettle && (
+              <button type="button" onClick={() => onSettle(x)} className={m.estimated ? btn.secondary : btn.ghost}>
+                {m.estimated ? 'ثبت تسویه سررسید و پاداش' : 'ویرایش تسویه'}
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -380,10 +393,11 @@ export function MaturedSection({ views }: { views: PositionView[] }) {
 }
 
 export default function Portfolio() {
-  const { positions, views, totals, airdropTotals, history, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
+  const { positions, views, totals, airdropTotals, history, save, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
   const [f, setF] = useState<Filters>(ALL);
   const [message, setMessage] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const options = useMemo(() => {
@@ -599,9 +613,24 @@ export default function Portfolio() {
         </>
       )}
 
-      <MaturedSection views={views} />
+      <MaturedSection views={views} onSettle={setSettlingView} />
 
-      <CycleWorkspace cycleData={cycleData} saveCycleData={saveCycleData} />
+      <CycleWorkspace
+        cycleData={cycleData}
+        saveCycleData={saveCycleData}
+        positions={positions ?? []}
+        views={views}
+        onSavePosition={save}
+      />
+
+      {settlingView && (
+        <MaturitySettlementModal
+          view={settlingView}
+          onSavePosition={save}
+          onSaveCycleData={saveCycleData}
+          onClose={() => setSettlingView(null)}
+        />
+      )}
 
       <EarnSection earn={earn} saveEarn={saveEarn} removeEarn={removeEarn} />
 

@@ -19,6 +19,7 @@ import { useConfirm } from '../ui/confirm';
 import { TokenLogo } from '../ui/token-logo';
 import { EventForm } from './EventForm';
 import { AirdropCard } from './AirdropCard';
+import { MaturitySettlementModal } from './MaturitySettlementModal';
 import { TokenBadge } from './TokenSelect';
 import { AlertList, btn, Chip, Disclosure, MarketIdentity, NoWalletNote, Panel, Pnl, QualityBadge, SnapshotChart, Stat, StatGrid, StatusBadge, SxPage, Usd, usd } from './parts';
 
@@ -681,7 +682,8 @@ function PnlBreakdown({ v }: { v: PositionView['v'] }) {
 export default function PositionDetail({ id }: { id: string }) {
   const router = useRouter();
   const [confirmDialog, confirm] = useConfirm();
-  const { positions, views, airdrops, saveAirdrop, removeAirdrop, save, remove, refresh, refreshing, updatedAt } = usePortfolioView();
+  const { positions, views, airdrops, saveAirdrop, removeAirdrop, save, remove, refresh, refreshing, updatedAt, saveCycleData } = usePortfolioView();
+  const [showSettleModal, setShowSettleModal] = useState(false);
   const x = views.find((y) => y.p.id === id);
 
   if (positions === null) {
@@ -706,10 +708,19 @@ export default function PositionDetail({ id }: { id: string }) {
 
   const { p, v } = x;
   const onSave = (np: Position) => save(np);
+  const settlement = p.maturitySettlement;
 
   return (
     <SxPage>
       {confirmDialog}
+      {showSettleModal && (
+        <MaturitySettlementModal
+          view={x}
+          onSavePosition={onSave}
+          onSaveCycleData={saveCycleData}
+          onClose={() => setShowSettleModal(false)}
+        />
+      )}
       <Link href="/portfolio" className="tap text-sm text-sx-muted hover:text-sx-text flex items-center gap-1 self-start min-h-10 transition-colors">
         <ArrowRight size={14} /> پرتفوی من
       </Link>
@@ -717,8 +728,17 @@ export default function PositionDetail({ id }: { id: string }) {
       <section className="spotlight p-6 md:p-8 flex flex-col gap-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <MarketIdentity p={p} size={52} />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge s={v.status} />
+            {v.matured && (
+              <button
+                type="button"
+                onClick={() => setShowSettleModal(true)}
+                className={!settlement || settlement.status === 'claim_pending' ? btn.primary : btn.secondary}
+              >
+                {!settlement || settlement.status === 'claim_pending' ? 'ثبت تسویه سررسید و پاداش' : 'ویرایش تسویه سررسید'}
+              </button>
+            )}
             <button type="button" onClick={refresh} disabled={refreshing} className={btn.ghost}>
               <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> تازه‌سازی
             </button>
@@ -758,6 +778,46 @@ export default function PositionDetail({ id }: { id: string }) {
       </section>
 
       <AlertList alerts={x.alerts} />
+
+      {settlement && (
+        <Panel title="تسویه سررسید و پاداش Claim شده">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Chip tone={settlement.status === 'claim_pending' ? 'warning' : 'success'}>
+              {settlement.status === 'claimed' ? 'پاداش Claim شده' : settlement.status === 'settled' ? 'تسویه‌شده و بسته' : settlement.status === 'closed' ? 'بسته‌شده' : 'در انتظار Claim'}
+            </Chip>
+            {settlement.settledAt && <span className="text-sx-muted">تاریخ ثبت: {formatDateTime(settlement.settledAt)}</span>}
+            {settlement.txHash && (
+              <span className="text-sx-faint" dir="ltr">
+                TX: {settlement.txHash}
+              </span>
+            )}
+          </div>
+          {settlement.rewards.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {settlement.rewards.map((rw, idx) => (
+                <div key={`${rw.token}-${idx}`} className="rounded-lg border border-sx-border bg-sx-raised/30 p-3 flex items-center justify-between gap-2 text-sm">
+                  <div className="flex items-center gap-2">
+                    <TokenBadge symbol={rw.token} size={20} fallbackLogo={rw.logo ?? null} />
+                    <span>
+                      <Num>{formatNumber(rw.amount, 6)}</Num> <span dir="ltr">{rw.token}</span>
+                    </span>
+                  </div>
+                  <div className="text-xs text-sx-muted">
+                    {rw.totalUsd !== null ? <Usd x={rw.totalUsd} /> : <Chip tone="warning">قیمت‌گذاری نامشخص</Chip>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {(settlement.claimFeeUsd > 0 || settlement.gasUsd > 0 || settlement.note) && (
+            <div className="text-xs text-sx-muted flex flex-wrap gap-x-4 gap-y-1">
+              {settlement.claimFeeUsd > 0 && <span>کارمزد Claim: <Usd x={settlement.claimFeeUsd} /></span>}
+              {settlement.gasUsd > 0 && <span>Gas: <Usd x={settlement.gasUsd} /></span>}
+              {settlement.note && <span>توضیحات: {settlement.note}</span>}
+            </div>
+          )}
+        </Panel>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
         <div className="lg:col-span-3 flex flex-col gap-6 min-w-0">
