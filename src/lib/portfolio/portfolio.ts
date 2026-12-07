@@ -6,6 +6,7 @@ import type { AirdropProgram } from '../../types/airdrop';
 import { normalizeProgram } from './airdrop';
 import { normalizeEarn } from './earn';
 import type { EarnPosition } from '../../types/earn';
+import { normalizeCycleState } from './cycle-storage';
 
 /** Portfolio totals, allocation and the snapshot/backup plumbing. */
 
@@ -161,7 +162,7 @@ export function parseBackup(text: string): PortfolioFile | null {
   } catch {
     return null;
   }
-  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.positions)) return null;
+  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) || !Array.isArray(raw.positions)) return null;
   const positions = raw.positions.map(normalizePosition);
   if (positions.some((p) => p === null)) return null;
   const history = Array.isArray(raw.history) ? (raw.history.filter((s) => isObj(s) && isStr(s.at) && isNum(s.netValueUsd)) as PortfolioSnapshot[]) : [];
@@ -169,7 +170,8 @@ export function parseBackup(text: string): PortfolioFile | null {
   if (airdrops.some((a) => a === null)) return null;
   const earn = Array.isArray(raw.earn) ? raw.earn.map(normalizeEarn) : [];
   if (earn.some((e) => e === null)) return null;
-  return { version: 2, exportedAt: isStr(raw.exportedAt) ? raw.exportedAt : '', positions: positions as Position[], history, airdrops: airdrops as AirdropProgram[], earn: earn as EarnPosition[] };
+  const cycleData = raw.cycleData ? normalizeCycleState(raw.cycleData) : undefined;
+  return { version: 3, exportedAt: isStr(raw.exportedAt) ? raw.exportedAt : '', positions: positions as Position[], history, airdrops: airdrops as AirdropProgram[], earn: earn as EarnPosition[], cycleData };
 }
 
 /** Merge imported airdrop records: same id → imported copy wins. */
