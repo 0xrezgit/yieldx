@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDate, formatGregorian, isPartialNumber, parseLocaleNumber, toLatinDigits, toPersianDigits } from '../../lib/utils/formatting';
-import { isoToJalali, JALALI_MONTHS, jalaliToIso, todayIso } from '../../lib/utils/jalali';
+import { isoToJalali, JALALI_MONTHS, jalaliMonthLength, jalaliToIso, todayIso } from '../../lib/utils/jalali';
 import { InlineHelp } from './inline-help';
 
 const controlBase =
@@ -255,28 +255,179 @@ interface DateFieldProps {
   max?: string;
 }
 
-/** Date field in the Jalali calendar, with a «امروز» shortcut and the Gregorian date under it. */
+const WEEKDAYS = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'] as const;
+
+function JalaliCalendarPopover({
+  value,
+  max,
+  onSelect,
+  onClose,
+}: {
+  value: string;
+  max?: string;
+  onSelect: (iso: string) => void;
+  onClose: () => void;
+}) {
+  const today = todayIso();
+  const seed = isoToJalali(value || today) ?? { jy: 1405, jm: 9, jd: 17 };
+  const [view, setView] = useState<{ jy: number; jm: number }>({ jy: seed.jy, jm: seed.jm });
+
+  const daysInMonth = jalaliMonthLength(view.jy, view.jm);
+  const firstIso = jalaliToIso({ jy: view.jy, jm: view.jm, jd: 1 });
+  // JS getDay(): 0=Sun..6=Sat -> Persian week starts Saturday (0)
+  const startOffset = firstIso ? (new Date(`${firstIso}T12:00:00Z`).getUTCDay() + 1) % 7 : 0;
+
+  const shiftMonth = (delta: number) => {
+    setView((v) => {
+      let jm = v.jm + delta;
+      let jy = v.jy;
+      if (jm < 1) {
+        jm = 12;
+        jy -= 1;
+      } else if (jm > 12) {
+        jm = 1;
+        jy += 1;
+      }
+      return { jy, jm };
+    });
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-label="تقویم شمسی"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+      className="absolute z-50 left-0 mt-1.5 w-72 rounded-2xl border border-sx-border bg-sx-surface p-3 sx-pop flex flex-col gap-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => shiftMonth(-1)}
+          aria-label="ماه قبل"
+          className="grid place-items-center size-8 rounded-lg hover:bg-sx-raised text-sx-muted hover:text-sx-text transition-colors"
+        >
+          <ChevronRight size={16} />
+        </button>
+        <span className="text-sm font-semibold text-sx-text">
+          {JALALI_MONTHS[view.jm - 1]} <span className="num">{faDigits(String(view.jy))}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => shiftMonth(1)}
+          aria-label="ماه بعد"
+          className="grid place-items-center size-8 rounded-lg hover:bg-sx-raised text-sx-muted hover:text-sx-text transition-colors"
+        >
+          <ChevronLeft size={16} />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-sx-muted">
+        {WEEKDAYS.map((w) => (
+          <span key={w} className="py-1 font-medium">
+            {w}
+          </span>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 text-center text-xs">
+        {Array.from({ length: startOffset }).map((_, idx) => (
+          <span key={`empty-${idx}`} />
+        ))}
+        {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+          const iso = jalaliToIso({ jy: view.jy, jm: view.jm, jd: day });
+          if (!iso) return <span key={day} />;
+          const disabled = !!(max && iso > max);
+          const isSelected = value.slice(0, 10) === iso;
+          const isToday = today === iso;
+          return (
+            <button
+              key={day}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onSelect(iso);
+                onClose();
+              }}
+              className={`h-8 rounded-lg num transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                isSelected
+                  ? 'bg-sx-brand text-sx-on-brand font-semibold'
+                  : isToday
+                    ? 'border border-sx-accent/60 text-sx-accent hover:bg-sx-raised'
+                    : 'text-sx-text hover:bg-sx-raised'
+              }`}
+            >
+              {faDigits(String(day))}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between border-t border-sx-border pt-2">
+        <button
+          type="button"
+          onClick={() => {
+            onSelect(today);
+            onClose();
+          }}
+          className="text-xs text-sx-accent hover:underline"
+        >
+          رفتن به امروز
+        </button>
+        <button type="button" onClick={onClose} className="text-xs text-sx-muted hover:text-sx-text">
+          بستن
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Date field in the Jalali calendar, with an interactive calendar popover, «امروز» shortcut, and Gregorian date under it. */
 export function DateField({ label, value, onChange, help, hint, error, max }: DateFieldProps) {
   const id = useId();
   const [bad, setBad] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
   const late = !!(max && value && value > max);
   const shown = bad ? DATE_FORMAT_ERROR : late ? `این تاریخ بعد از ${formatDate(max!)} است.` : error;
   return (
     <Shell label={label} help={help} hint={hint} error={shown} htmlFor={id} note={value ? dateNote(value) : 'تقویم شمسی'}>
-      <div className="flex items-center gap-2">
+      <div className="relative flex items-center gap-1.5">
         <div className="min-w-0 flex-1">
           <JalaliInput id={id} value={value} invalid={!!shown} onChange={onChange} onBad={setBad} />
         </div>
         <button
           type="button"
+          onClick={() => setCalOpen((o) => !o)}
+          aria-expanded={calOpen}
+          aria-label="باز کردن تقویم شمسی"
+          title="تقویم شمسی"
+          className="tap shrink-0 grid place-items-center rounded-md px-2 min-h-11 text-sx-muted hover:text-sx-accent hover:bg-elevated transition-colors"
+        >
+          <Calendar size={16} aria-hidden />
+        </button>
+        <button
+          type="button"
           onClick={() => {
             setBad(false);
+            setCalOpen(false);
             onChange(todayIso());
           }}
           className="tap shrink-0 rounded-md px-2 min-h-11 text-sm text-accent hover:bg-elevated"
         >
           امروز
         </button>
+        {calOpen && (
+          <JalaliCalendarPopover
+            value={value}
+            max={max}
+            onSelect={(iso) => {
+              setBad(false);
+              onChange(iso);
+            }}
+            onClose={() => setCalOpen(false)}
+          />
+        )}
       </div>
     </Shell>
   );

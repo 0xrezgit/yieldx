@@ -118,6 +118,7 @@ body {
   background: var(--c-bg);
   color: var(--c-text);
   font-family: var(--font-sans);
+  font-feature-settings: 'ss01' 1;
   font-size: 15px;
   line-height: 1.75;
   /* Persian joins letters: never negative tracking (Linear tightens Latin display type only). */
@@ -135,6 +136,7 @@ body {
 /* Numbers: fixed-width digits (Persian too — the font's tnum), isolated from RTL text. */
 .num {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'ss01' 1;
   unicode-bidi: isolate;
 }
 

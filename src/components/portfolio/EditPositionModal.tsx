@@ -1,10 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { AlertTriangle, Check, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Check, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import type { CapitalCycleState, CycleMarket, InvestmentGoal } from '../../types/cycle';
 import type { Position } from '../../types/position';
+import type { ProtocolId } from '../../types/protocol';
 import type { PositionView } from '../../hooks/usePortfolioView';
+import { fetchMarket } from '../../lib/data/market-data';
+import { newId } from '../../lib/portfolio/portfolio';
+import { formatDollar, priceDigits } from '../../lib/portfolio/format';
 import { todayIso } from '../../lib/utils/jalali';
 import { DateField, NumberField, SelectField, TextField } from '../ui/field';
 import { InvestmentGoalPicker } from './CyclePickers';
@@ -31,6 +35,8 @@ const toIso = (dateStr: string, fallback: string) => {
   return Number.isFinite(d.getTime()) ? d.toISOString() : fallback;
 };
 
+const KNOWN_PROTOCOLS = new Set(['pendle', 'spectra', 'exponent', 'yield-basis']);
+
 export function EditPositionModal({
   view,
   market,
@@ -50,7 +56,7 @@ export function EditPositionModal({
     ? cycleData.events.find(
         (e) =>
           e.marketId === resolvedMarket.id &&
-          (e.type === 'buy_yt' || e.type === 'reinvest_market'),
+          (e.type === 'buy_yt' || e.type === 'rebuy_yt' || e.type === 'reinvest_market'),
       )
     : undefined;
 
@@ -86,6 +92,39 @@ export function EditPositionModal({
   );
   const [note, setNote] = useState<string>(resolvedMarket?.notes ?? view?.p.note ?? '');
 
+  // Live Pendle / DEX price lookup
+  const [livePriceUsd, setLivePriceUsd] = useState<number | null>(null);
+  const [fetchingLive, setFetchingLive] = useState(false);
+
+  const projectProto = resolvedMarket
+    ? cycleData.projects.find((pr) => pr.id === resolvedMarket.projectId)?.protocol
+    : undefined;
+  const liveProto = (resolvedMarket?.protocol || projectProto || view?.p.protocol || '').toLowerCase();
+  const liveId = resolvedMarket?.liveMarketId || view?.p.marketId || null;
+  const kindUpper = (resolvedMarket?.assetType || (view?.p.kind === 'pt' ? 'PT' : 'YT')).toUpperCase();
+
+  const loadLivePrice = async () => {
+    if (!liveId || !KNOWN_PROTOCOLS.has(liveProto)) return;
+    setFetchingLive(true);
+    try {
+      const { market: m } = await fetchMarket(liveProto as ProtocolId, liveId, 0);
+      const tokenPx = kindUpper === 'PT' ? m.ptPrice : m.ytPrice;
+      const assetUsd = m.underlyingPrice ?? 1;
+      if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
+        setLivePriceUsd(tokenPx * assetUsd);
+      }
+    } catch {
+      // Keep manual fallback if live API fails
+    } finally {
+      setFetchingLive(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadLivePrice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on open
+  }, [liveProto, liveId]);
+
   const missingUnits = !Number.isFinite(units) || units <= 0;
 
   const handleSave = () => {
@@ -98,44 +137,71 @@ export function EditPositionModal({
     const hasManualPrice = Number.isFinite(manualPriceUsd) && manualPriceUsd >= 0;
 
     if (resolvedMarket) {
-      onSaveCycleData((prev) => ({
-        ...prev,
-        markets: prev.markets.map((m) =>
-          m.id === resolvedMarket.id
-            ? {
-                ...m,
-                maturityDate: toIso(maturityDate, m.maturityDate),
+      onSaveCycleData((prev) => {
+        const hasPrimary = primaryCycleBuy && prev.events.some((ev) => ev.id === primaryCycleBuy.id);
+        const nextEvents = hasPrimary
+          ? prev.events.map((ev) =>
+              ev.id === primaryCycleBuy!.id
+                ? {
+                    ...ev,
+                    at: toIso(buyDate, ev.at),
+                    marketUnits: safeUnits,
+                    fromAsset: ev.fromAsset
+                      ? { ...ev.fromAsset, symbol: payToken.trim() || ev.fromAsset.symbol }
+                      : { symbol: payToken.trim() || 'USDC', chain: resolvedMarket.chain },
+                    fromAmount: safePay,
+                    fromUnitPriceUsd: safeRate,
+                    usdValueAtTime: usdTotal,
+                    fees:
+                      safeFee > 0
+                        ? [{ amount: safeFee, token: 'USD', chain: resolvedMarket.chain, usdValue: safeFee, gasUsd: 0, included: false }]
+                        : [],
+                    investmentGoal: goal || undefined,
+                    note: note.trim(),
+                  }
+                : ev,
+            )
+          : [
+              ...prev.events,
+              {
+                id: newId(),
+                at: toIso(buyDate, now),
+                type: 'buy_yt' as const,
+                projectId: resolvedMarket.projectId,
+                marketId: resolvedMarket.id,
+                marketUnits: safeUnits,
+                fromAsset: { symbol: payToken.trim() || 'USDC', chain: resolvedMarket.chain },
+                fromAmount: safePay,
+                fromUnitPriceUsd: safeRate,
+                usdValueAtTime: usdTotal,
+                pricingStatus: 'manual' as const,
+                fees:
+                  safeFee > 0
+                    ? [{ amount: safeFee, token: 'USD', chain: resolvedMarket.chain, usdValue: safeFee, gasUsd: 0, included: false }]
+                    : [],
                 investmentGoal: goal || undefined,
-                manualPriceUsd: hasManualPrice ? manualPriceUsd : null,
-                manualPriceAt: hasManualPrice ? now : m.manualPriceAt,
-                notes: note.trim(),
-                updatedAt: now,
-              }
-            : m,
-        ),
-        events: prev.events.map((ev) => {
-          if (primaryCycleBuy && ev.id === primaryCycleBuy.id) {
-            return {
-              ...ev,
-              at: toIso(buyDate, ev.at),
-              marketUnits: safeUnits,
-              fromAsset: ev.fromAsset
-                ? { ...ev.fromAsset, symbol: payToken.trim() || ev.fromAsset.symbol }
-                : { symbol: payToken.trim() || 'USDC', chain: resolvedMarket.chain },
-              fromAmount: safePay,
-              fromUnitPriceUsd: safeRate,
-              usdValueAtTime: usdTotal,
-              fees:
-                safeFee > 0
-                  ? [{ amount: safeFee, token: 'USD', chain: resolvedMarket.chain, usdValue: safeFee, gasUsd: 0, included: false }]
-                  : [],
-              investmentGoal: goal || undefined,
-              note: note.trim(),
-            };
-          }
-          return ev;
-        }),
-      }));
+                note: note.trim(),
+              },
+            ];
+
+        return {
+          ...prev,
+          markets: prev.markets.map((m) =>
+            m.id === resolvedMarket.id
+              ? {
+                  ...m,
+                  maturityDate: toIso(maturityDate, m.maturityDate),
+                  investmentGoal: goal || undefined,
+                  manualPriceUsd: hasManualPrice ? manualPriceUsd : null,
+                  manualPriceAt: hasManualPrice ? now : m.manualPriceAt,
+                  notes: note.trim(),
+                  updatedAt: now,
+                }
+              : m,
+          ),
+          events: nextEvents,
+        };
+      });
     }
 
     if (view && !isCycleProjected && onSavePosition) {
@@ -220,10 +286,36 @@ export function EditPositionModal({
           </button>
         </header>
 
+        {/* Live Pendle / DEX Quote Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sx-accent/30 bg-sx-accent/[0.06] px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <Sparkles size={14} className="text-sx-accent shrink-0" aria-hidden />
+            {fetchingLive ? (
+              <span className="text-sx-muted flex items-center gap-1.5">
+                <Loader2 size={12} className="animate-spin" /> در حال دریافت قیمت زنده {kindLabel} از API...
+              </span>
+            ) : livePriceUsd !== null ? (
+              <span className="text-sx-text">
+                قیمت زنده بازار ({liveProto.toUpperCase()}): <strong className="text-sx-accent">{formatDollar(livePriceUsd, priceDigits(livePriceUsd))}</strong>
+                {Number.isFinite(units) && units > 0 && (
+                  <span className="text-sx-muted mr-2">· ارزش فعلی: <strong className="text-sx-text">{formatDollar(units * livePriceUsd)}</strong></span>
+                )}
+              </span>
+            ) : (
+              <span className="text-sx-muted">قیمت زنده در دسترس نیست — در صورت نیاز قیمت دستی وارد کنید.</span>
+            )}
+          </div>
+          {liveId && KNOWN_PROTOCOLS.has(liveProto) && (
+            <button type="button" onClick={loadLivePrice} disabled={fetchingLive} className="text-sx-accent hover:underline inline-flex items-center gap-1">
+              <RefreshCw size={12} className={fetchingLive ? 'animate-spin' : ''} aria-hidden /> به‌روزرسانی
+            </button>
+          )}
+        </div>
+
         {missingUnits && (
           <div className="flex items-center gap-2 rounded-xl border border-sx-orange/50 bg-sx-orange/10 px-3.5 py-2.5 text-xs text-sx-orange">
             <AlertTriangle size={15} className="shrink-0" aria-hidden />
-            <span>مقدار توکن خریداری‌شده صفر است؛ تعداد واحد {kindLabel} را وارد کنید تا ارزش و سود/زیان درست محاسبه شود.</span>
+            <span>مقدار توکن خریداری‌شده صفر است؛ تعداد واحد {kindLabel} را وارد کنید تا ارزش و سود/زیان محاسبه شود.</span>
           </div>
         )}
 
@@ -233,13 +325,6 @@ export function EditPositionModal({
             label={`تعداد واحد خریداری‌شده (${kindLabel})`}
             value={units}
             onChange={(v) => setUnits(Number.isFinite(v) ? v : 0)}
-          />
-          <NumberField
-            persian
-            label="قیمت دستی هر واحد (اختیاری)"
-            value={manualPriceUsd}
-            onChange={setManualPriceUsd}
-            suffix="دلار"
           />
           <NumberField
             persian
@@ -260,6 +345,13 @@ export function EditPositionModal({
             label="کارمزد و Gas"
             value={feeUsd}
             onChange={(v) => setFeeUsd(Number.isFinite(v) ? v : 0)}
+            suffix="دلار"
+          />
+          <NumberField
+            persian
+            label="قیمت دستی جایگزین (فقط در نبود قیمت زنده)"
+            value={manualPriceUsd}
+            onChange={setManualPriceUsd}
             suffix="دلار"
           />
           <DateField label="تاریخ خرید" value={buyDate} onChange={setBuyDate} />

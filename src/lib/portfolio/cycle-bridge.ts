@@ -176,6 +176,8 @@ export function projectLegacyPositionsIntoCycle(
         startDate: p.createdAt,
         maturityDate: p.maturity,
         status: mapPositionStatusToMarketStatus(p, now),
+        protocol: p.protocol,
+        liveMarketId: p.marketId,
         legacyPositionId: p.id,
         linkedPositionId: p.id,
         investmentGoal: p.investmentGoal,
@@ -247,7 +249,7 @@ export function projectCycleMarketsIntoPositions(
     if (!marketEvents.length) continue;
 
     const proj = cycleData.projects.find((pr) => pr.id === m.projectId);
-    const rawProto = (proj?.protocol || 'pendle').toLowerCase();
+    const rawProto = (m.protocol || proj?.protocol || 'pendle').toLowerCase();
     const protocol: ProtocolId = validProtocolKeys.has(rawProto) ? (rawProto as ProtocolId) : 'pendle';
     const kindLower = m.assetType.trim().toLowerCase();
     const kind: Position['kind'] = kindLower === 'pt' ? 'pt' : kindLower === 'loop' ? 'loop' : 'yt';
@@ -338,7 +340,7 @@ export function projectCycleMarketsIntoPositions(
       kind,
       protocol,
       chain: m.chain,
-      marketId: m.tokenAddress || m.name,
+      marketId: m.liveMarketId || m.tokenAddress || m.name,
       marketName: m.name,
       platform: '',
       icon: m.icon || '',
@@ -392,7 +394,9 @@ export function computeYtPortfolioSummary(
   let expiredMarketsCount = 0;
 
   for (const mr of ytMarketReports) {
-    const linkedView = mr.market.legacyPositionId ? viewById.get(mr.market.legacyPositionId) : undefined;
+    const linkedView =
+      (mr.market.legacyPositionId ? viewById.get(mr.market.legacyPositionId) : undefined) ??
+      viewById.get(`cycle-mkt-${mr.market.id}`);
     totalAllocatedCapitalUsd += mr.totalBuyCostUsd;
 
     if (mr.effectiveStatus === 'active') activeMarketsCount++;

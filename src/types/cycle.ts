@@ -68,6 +68,8 @@ export interface CycleMarket {
   assetType: string; // e.g. 'YT', 'PT', or any user-entered instrument
   underlyingAsset: string;
   chain: string;
+  protocol?: string | null;
+  liveMarketId?: string | null;
   tokenAddress?: string | null;
   icon?: string | null;
   startDate: string;

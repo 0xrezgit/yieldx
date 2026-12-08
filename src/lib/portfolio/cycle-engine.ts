@@ -815,9 +815,16 @@ export function computeCyclePortfolioState(
     if (acc.hasUnpricedClaim) reasons.push('پاداش بدون قیمت زمان Claim');
     if (acc.hasUnpricedEvent) reasons.push('تراکنش بدون نرخ دلاری');
 
+    const liveMktPrice =
+      livePricesByKeyOrSymbol[m.id] ??
+      (m.liveMarketId ? livePricesByKeyOrSymbol[m.liveMarketId] : undefined) ??
+      (m.protocol && m.liveMarketId ? livePricesByKeyOrSymbol[`${m.protocol}:${m.liveMarketId}`] : undefined);
+
     let remainingPositionValueUsd: number | null = 0;
     if (remainingUnits <= QTY_EPS || effectiveStatus === 'settled' || effectiveStatus === 'closed') {
       remainingPositionValueUsd = 0;
+    } else if (liveMktPrice && Number.isFinite(liveMktPrice.priceUsd)) {
+      remainingPositionValueUsd = roundUsd(remainingUnits * liveMktPrice.priceUsd);
     } else if (m.manualPriceUsd !== null && m.manualPriceUsd !== undefined && Number.isFinite(m.manualPriceUsd)) {
       remainingPositionValueUsd = roundUsd(remainingUnits * m.manualPriceUsd);
     } else {
