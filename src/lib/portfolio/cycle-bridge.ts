@@ -218,6 +218,155 @@ export function projectLegacyPositionsIntoCycle(
 }
 
 /**
+ * Projects Cycle-created markets (those without a legacyPositionId) back into `Position[]`
+ * so they appear in the top «پوزیشن‌ها» table, Hero KPIs, and MaturedSection.
+ */
+export function projectCycleMarketsIntoPositions(
+  cycleData: CapitalCycleState,
+  existingPositions: Position[],
+): Position[] {
+  const existingIds = new Set(existingPositions.map((p) => p.id));
+  const reversedIds = new Set(
+    cycleData.events
+      .filter((e) => e.type === 'reversal_adjustment' && e.reversedEventId)
+      .map((e) => e.reversedEventId!),
+  );
+  const validProtocolKeys = new Set(Object.keys(protocols));
+
+  const projected: Position[] = [];
+
+  for (const m of cycleData.markets) {
+    if (m.legacyPositionId && existingIds.has(m.legacyPositionId)) continue;
+    if (m.linkedPositionId && existingIds.has(m.linkedPositionId)) continue;
+    const projectedId = `cycle-mkt-${m.id}`;
+    if (existingIds.has(projectedId)) continue;
+
+    const marketEvents = cycleData.events.filter(
+      (e) => e.marketId === m.id && e.type !== 'reversal_adjustment' && !reversedIds.has(e.id),
+    );
+    if (!marketEvents.length) continue;
+
+    const proj = cycleData.projects.find((pr) => pr.id === m.projectId);
+    const rawProto = (proj?.protocol || 'pendle').toLowerCase();
+    const protocol: ProtocolId = validProtocolKeys.has(rawProto) ? (rawProto as ProtocolId) : 'pendle';
+    const kindLower = m.assetType.trim().toLowerCase();
+    const kind: Position['kind'] = kindLower === 'pt' ? 'pt' : kindLower === 'loop' ? 'loop' : 'yt';
+
+    const posEvents: PositionEvent[] = [];
+    for (const ev of marketEvents) {
+      const fees = ev.fees.map((f) => ({
+        kind: (f.gasUsd && f.gasUsd > 0 ? 'network' : 'trade') as 'network' | 'trade',
+        amount: f.usdValue ?? f.amount,
+        token: 'USD',
+        usdRate: 1,
+        rateSource: 'manual' as const,
+        included: f.included,
+      }));
+
+      if (ev.type === 'buy_yt' || ev.type === 'reinvest_market') {
+        const cashAmt = ev.fromAmount ?? ev.usdValueAtTime ?? 0;
+        const cashRate =
+          ev.fromUnitPriceUsd ??
+          (ev.fromAmount && ev.fromAmount > 0 && ev.usdValueAtTime !== null
+            ? ev.usdValueAtTime / ev.fromAmount
+            : ev.usdValueAtTime !== null
+              ? 1
+              : null);
+        posEvents.push({
+          id: ev.id,
+          type: 'buy',
+          at: ev.at,
+          units: ev.marketUnits ?? 0,
+          cash: {
+            amount: cashAmt,
+            token: ev.fromAsset?.symbol || 'USDC',
+            usdRate: cashRate,
+            rateSource: 'manual',
+          },
+          assetUsd: 1,
+          assetUsdSource: 'manual',
+          fees,
+          note: ev.note || '',
+        });
+      } else if (ev.type === 'claim_reward') {
+        const amt = ev.toAmount ?? ev.usdValueAtTime ?? 0;
+        const rate = ev.toUnitPriceUsd ?? (ev.toAmount && ev.usdValueAtTime !== null ? ev.usdValueAtTime / ev.toAmount : null);
+        posEvents.push({
+          id: ev.id,
+          type: 'claim_reward',
+          at: ev.at,
+          units: 0,
+          cash: {
+            amount: amt,
+            token: ev.toAsset?.symbol || 'USD',
+            usdRate: rate,
+            rateSource: 'manual',
+          },
+          assetUsd: 1,
+          assetUsdSource: 'manual',
+          fees,
+          note: ev.note || '',
+        });
+      } else if (ev.type === 'sell_position' || ev.type === 'settlement') {
+        const amt = ev.toAmount ?? ev.usdValueAtTime ?? 0;
+        const rate = ev.toAmount && ev.usdValueAtTime !== null ? ev.usdValueAtTime / ev.toAmount : 1;
+        posEvents.push({
+          id: ev.id,
+          type: ev.type === 'sell_position' ? 'sell' : 'redeem',
+          at: ev.at,
+          units: ev.marketUnits ?? 0,
+          cash: {
+            amount: amt,
+            token: ev.toAsset?.symbol || 'USDC',
+            usdRate: rate,
+            rateSource: 'manual',
+          },
+          assetUsd: 1,
+          assetUsdSource: 'manual',
+          fees,
+          note: ev.note || '',
+        });
+      }
+    }
+
+    if (!posEvents.length) continue;
+
+    projected.push({
+      id: projectedId,
+      createdAt: m.createdAt,
+      updatedAt: m.updatedAt,
+      kind,
+      protocol,
+      chain: m.chain,
+      marketId: m.tokenAddress || m.name,
+      marketName: m.name,
+      platform: '',
+      icon: m.icon || '',
+      maturity: m.maturityDate,
+      assetSymbol: m.underlyingAsset || m.name,
+      events: posEvents,
+      loop: null,
+      manual: {
+        tokenPrice: m.manualPriceUsd != null ? { value: m.manualPriceUsd, at: m.manualPriceAt ?? m.updatedAt } : null,
+        assetUsd: null,
+        unclaimedYield: null,
+      },
+      targets: { takeProfitPct: null, stopLossPct: null, minHealth: null },
+      points: { perDay: 0, multiplier: 1, basis: 'unit', valuePerPoint: 0 },
+      snapshots: [],
+      note: m.notes || '',
+      investmentGoal: m.investmentGoal,
+      maturitySettlement:
+        m.status === 'settled' || m.status === 'claimed' || m.status === 'claim_pending' || m.status === 'closed'
+          ? { status: m.status, settledAt: m.updatedAt, rewards: [], claimFeeUsd: 0, gasUsd: 0 }
+          : undefined,
+    });
+  }
+
+  return [...existingPositions, ...projected];
+}
+
+/**
  * Computes independent aggregate metrics for all YT positions across the portfolio
  * (clearly separated from PT and overall portfolio totals).
  */

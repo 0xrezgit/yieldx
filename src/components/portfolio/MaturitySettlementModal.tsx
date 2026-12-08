@@ -356,8 +356,18 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="settle-modal-title">
-      <div className="w-full max-w-3xl rounded-2xl border border-sx-border bg-sx-surface p-5 md:p-6 flex flex-col gap-5 my-auto max-h-[92vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settle-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl rounded-t-2xl sm:rounded-2xl border border-sx-border bg-sx-surface p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 sx-pop flex flex-col gap-5 sm:my-auto max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto h-1 w-10 rounded-full bg-sx-border-strong sm:hidden shrink-0" aria-hidden />
         <div className="flex items-start justify-between gap-3 border-b border-sx-border pb-4">
           <div>
             <h2 id="settle-modal-title" className="text-lg font-semibold text-sx-text">

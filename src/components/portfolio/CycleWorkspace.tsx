@@ -10,11 +10,12 @@ import {
   GitBranch,
   History,
   Layers,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import type { CapitalCycleState, FinancialEvent, PricingStatus } from '../../types/cycle';
+import type { CapitalCycleState, CycleMarket, FinancialEvent, PricingStatus } from '../../types/cycle';
 import type { Position } from '../../types/position';
 import type { PositionView } from '../../hooks/usePortfolioView';
 import { computeCyclePortfolioState, type PortfolioFilters } from '../../lib/portfolio/cycle-engine';
@@ -36,6 +37,7 @@ import { Num } from '../ui/num';
 import { btn, Chip, Panel, Pnl, Segmented, Stat, StatGrid, Usd } from './parts';
 import { CycleOperationForm, type OperationKind } from './CycleForms';
 import { INVESTMENT_GOALS } from './CyclePickers';
+import { EditPositionModal } from './EditPositionModal';
 import { MaturitySettlementModal } from './MaturitySettlementModal';
 
 type Tab = 'overview' | 'projects' | 'timeline' | 'assets' | 'operations' | 'points';
@@ -74,6 +76,7 @@ export function CycleWorkspace({
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
   const [manualPriceVal, setManualPriceVal] = useState(NaN);
   const [editingMarketId, setEditingMarketId] = useState<string | null>(null);
+  const [editingMarket, setEditingMarket] = useState<CycleMarket | null>(null);
   const [manualMarketPrice, setManualMarketPrice] = useState(NaN);
   const [editingSeasonId, setEditingSeasonId] = useState<string | null>(null);
   const [editPointsVal, setEditPointsVal] = useState(NaN);
@@ -166,26 +169,22 @@ export function CycleWorkspace({
   return (
     <Panel
       title="چرخه سرمایه، بازارهای YT، پاداش‌ها و دارایی‌ها"
-      subtitle="ردیابی کامل گردش سرمایه از خرید اولیه تا سررسید، Claim، تبدیل دارایی و سرمایه‌گذاری مجدد"
       icon={<GitBranch size={18} aria-hidden />}
       actions={
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => setShowFilters((s) => !s)} className={btn.ghost}>
-            <Filter size={15} aria-hidden /> فیلتر
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOpKind('buy_market');
-              setTab('operations');
-            }}
-            className={btn.secondary}
-          >
-            <Plus size={15} aria-hidden /> ثبت عملیات
-          </button>
-        </div>
+        <button type="button" onClick={() => setShowFilters((s) => !s)} className={btn.ghost}>
+          <Filter size={15} aria-hidden /> فیلتر
+        </button>
       }
     >
+      {editingMarket && (
+        <EditPositionModal
+          market={editingMarket}
+          cycleData={mergedCycleData}
+          onSavePosition={onSavePosition}
+          onSaveCycleData={saveCycleData}
+          onClose={() => setEditingMarket(null)}
+        />
+      )}
       {settlingView && onSavePosition && (
         <MaturitySettlementModal
           view={settlingView}
@@ -195,7 +194,7 @@ export function CycleWorkspace({
         />
       )}
 
-      <div className="overflow-x-auto pb-1">
+      <div className="-mx-1 px-1 overflow-x-auto strip pb-1">
         <Segmented<Tab>
           value={tab}
           onChange={setTab}
@@ -220,7 +219,7 @@ export function CycleWorkspace({
               id: 'assets',
               label: (
                 <>
-                  <Coins size={14} /> دارایی‌های نگهداری‌شده
+                  <Coins size={14} /> دارایی‌ها
                   {computed.heldAssets.length > 0 && (
                     <span className="rounded-full bg-sx-accent/15 px-1.5 py-0.5 text-[11px] text-sx-accent">
                       <Num>{formatNumber(computed.heldAssets.length, 0)}</Num>
@@ -229,7 +228,7 @@ export function CycleWorkspace({
                 </>
               ),
             },
-            { id: 'operations', label: <><ArrowLeftRight size={14} /> ثبت عملیات و دفتر کل</> },
+            { id: 'operations', label: <><ArrowLeftRight size={14} /> دفتر کل</> },
             {
               id: 'points',
               label: (
@@ -301,8 +300,8 @@ export function CycleWorkspace({
       {tab === 'overview' && (
         <div className="flex flex-col gap-5">
           {summary.isIncomplete && (
-            <div className="rounded-xl border border-sx-orange/45 bg-sx-orange/10 px-4 py-2.5 text-xs text-sx-orange leading-6">
-              برخی دارایی‌ها یا پاداش‌ها قیمت‌گذاری نشده‌اند (<Num>{formatNumber(summary.unpricedCount, 0)}</Num> مورد بدون قیمت)؛ بنابراین سود و زیان خالص به‌صورت ناقص یا نیازمند قیمت‌گذاری است و صفر فرض نشده است.
+            <div className="rounded-xl border border-sx-orange/45 bg-sx-orange/10 px-4 py-2 text-xs text-sx-orange">
+              <Num>{formatNumber(summary.unpricedCount, 0)}</Num> دارایی بدون قیمت؛ سود و زیان خالص ناقص است.
             </div>
           )}
 
@@ -337,32 +336,20 @@ export function CycleWorkspace({
               <Stat label="سود و زیان تحقق‌نیافته YT">
                 {ytSummary.unrealizedPnlUsd === null ? '—' : <Pnl usd={ytSummary.unrealizedPnlUsd} size="sm" word={false} />}
               </Stat>
-              <Stat label="پاداش‌های Claim شده (زمان دریافت)">
+              <Stat label="پاداش‌های Claim شده">
                 {ytSummary.claimedRewardsAtClaimUsd === null ? 'نامعلوم' : <Usd x={ytSummary.claimedRewardsAtClaimUsd} />}
               </Stat>
               <Stat label="در انتظار Claim (تخمینی)" q={ytSummary.pendingClaimEstimatedUsd > 0 ? 'estimate' : undefined}>
                 <Usd x={ytSummary.pendingClaimEstimatedUsd} />
               </Stat>
-              <Stat label="کل کارمزدهای YT (شامل یک‌باره در سود خالص)">
-                <Usd x={ytSummary.totalFeesUsd} />
-              </Stat>
-              <Stat label="مجموع Gas Feeهای YT">
-                <Usd x={ytSummary.totalGasFeesUsd} />
-              </Stat>
-              <Stat label="هزینه‌های تخصیص‌نیافته">
-                <Usd x={ytSummary.unallocatedFeesUsd} />
-              </Stat>
             </StatGrid>
           </div>
 
           <StatGrid cols={4}>
-            <Stat label="مجموع دارایی‌های فعلی چرخه" q={summary.totalPortfolioValueUsd === null ? 'missing' : 'manual'}>
+            <Stat label="مجموع دارایی‌های چرخه" q={summary.totalPortfolioValueUsd === null ? 'missing' : 'manual'}>
               {summary.totalPortfolioValueUsd === null ? '—' : <Usd x={summary.totalPortfolioValueUsd} />}
             </Stat>
-            <Stat label="ارزش پوزیشن‌های باز چرخه">
-              {summary.openPositionsValueUsd === null ? '—' : <Usd x={summary.openPositionsValueUsd} />}
-            </Stat>
-            <Stat label="ارزش دارایی‌های نگهداری‌شده">
+            <Stat label="دارایی‌های نگهداری‌شده">
               {summary.heldAssetsValueUsd === null ? '—' : <Usd x={summary.heldAssetsValueUsd} />}
             </Stat>
             <Stat label="پاداش‌های مصرف‌نشده">
@@ -371,25 +358,16 @@ export function CycleWorkspace({
             <Stat label="سرمایه جدید واردشده">
               <Usd x={summary.totalNewCapitalUsd} />
             </Stat>
-            <Stat label="سود و زیان تحقق‌یافته چرخه">
-              {summary.realizedPnlUsd === null ? '—' : <Pnl usd={summary.realizedPnlUsd} size="sm" />}
-            </Stat>
-            <Stat label="سود و زیان تحقق‌نیافته چرخه">
-              {summary.unrealizedPnlUsd === null ? '—' : <Pnl usd={summary.unrealizedPnlUsd} size="sm" />}
-            </Stat>
             <Stat label="سود و زیان خالص چرخه">
               {summary.netPnlUsd === null ? '—' : <Pnl usd={summary.netPnlUsd} pct={summary.roiPct} size="sm" />}
             </Stat>
             <Stat label="مجموع کارمزدها و Gas">
               <Usd x={summary.totalFeesUsd} />
             </Stat>
-            <Stat label="مجموع برداشت‌های خارجی">
-              <Usd x={summary.totalWithdrawalsUsd} />
-            </Stat>
-            <Stat label="تعداد چرخه‌های فعال">
+            <Stat label="چرخه‌های فعال">
               <Num>{formatNumber(computed.cycleReports.filter((c) => c.cycle.status === 'active').length, 0)}</Num>
             </Stat>
-            <Stat label="مجموع Points کل پروژه‌ها">
+            <Stat label="مجموع Points">
               <Num>{formatNumber(summary.totalPoints, 0)}</Num>
             </Stat>
           </StatGrid>
@@ -435,7 +413,7 @@ export function CycleWorkspace({
               <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
                 <Layers size={18} aria-hidden />
               </span>
-              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز پروژه‌ای در چرخه ثبت نشده است. از بخش «ثبت عملیات» اولین پروژه و بازار YT را ثبت کنید.</p>
+              <p className="text-sm text-sx-muted">پروژه‌ای ثبت نشده؛ از «ثبت عملیات» شروع کنید.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -505,6 +483,9 @@ export function CycleWorkspace({
                           </div>
                           <div className="flex items-center gap-2">
                             <Chip tone={MARKET_STATUS_TONE[mr.effectiveStatus]}>{MARKET_STATUS_FA[mr.effectiveStatus]}</Chip>
+                            {mr.totalBoughtUnits <= 0 && mr.effectiveStatus !== 'closed' && (
+                              <Chip tone="warning">مقدار توکن وارد نشده</Chip>
+                            )}
                             {linkedView && onSavePosition && (mr.effectiveStatus === 'expired' || mr.effectiveStatus === 'claim_pending') && (
                               <button
                                 type="button"
@@ -514,6 +495,13 @@ export function CycleWorkspace({
                                 ثبت تسویه سررسید و پاداش
                               </button>
                             )}
+                            <button
+                              type="button"
+                              className={btn.ghost}
+                              onClick={() => setEditingMarket(mr.market)}
+                            >
+                              <Pencil size={13} aria-hidden /> ویرایش
+                            </button>
                             <button
                               type="button"
                               className={btn.ghost}
@@ -609,7 +597,7 @@ export function CycleWorkspace({
               <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
                 <History size={18} aria-hidden />
               </span>
-              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز رویدادی برای نمایش مسیر سرمایه ثبت نشده است.</p>
+              <p className="text-sm text-sx-muted">رویدادی ثبت نشده است.</p>
             </div>
           ) : (
             <ol className="relative border-r border-sx-border pr-5 flex flex-col gap-3">
@@ -676,7 +664,7 @@ export function CycleWorkspace({
               <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
                 <Coins size={18} aria-hidden />
               </span>
-              <p className="text-sm text-sx-muted max-w-md leading-7">در حال حاضر موجودی نگهداری‌شده‌ای در پرتفوی چرخه وجود ندارد. پس از ثبت Claim در «ثبت تسویه سررسید و پاداش»، دارایی دریافتی به‌صورت خودکار اینجا اضافه می‌شود.</p>
+              <p className="text-sm text-sx-muted">دارایی نگهداری‌شده‌ای نیست.</p>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -689,7 +677,7 @@ export function CycleWorkspace({
                         <LogoWithNetwork icon={logo} name={ha.asset.symbol} chain={ha.asset.chain} size={24} />
                         <span className="font-semibold text-sx-text" dir="ltr">{ha.asset.symbol}</span>
                         <Chip tone="muted">{chainFa(ha.asset.chain)}</Chip>
-                        {ha.isUnpriced && <Chip tone="warning">قیمت‌گذاری نامشخص — نیازمند ورود دستی</Chip>}
+                        {ha.isUnpriced && <Chip tone="warning">قیمت نامشخص</Chip>}
                       </div>
                       <button
                         type="button"
@@ -808,8 +796,7 @@ export function CycleWorkspace({
           <div className="flex items-center justify-between gap-2">
             <div className="text-sm text-sx-muted flex items-center gap-2">
               <Sparkles size={15} className="text-sx-accent" />
-              مجموع کل Points ثبت‌شده: <strong className="text-sx-text"><Num>{formatNumber(computed.totalPoints, 0)}</Num></strong>
-              <span className="text-xs text-sx-faint">(کاملاً مستقل از Pendle و محاسبات سود و زیان دلاری)</span>
+              مجموع کل Points: <strong className="text-sx-text"><Num>{formatNumber(computed.totalPoints, 0)}</Num></strong>
             </div>
             <button
               type="button"
@@ -828,7 +815,7 @@ export function CycleWorkspace({
               <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
                 <Award size={18} aria-hidden />
               </span>
-              <p className="text-sm text-sx-muted max-w-md leading-7">هنوز پوینتی ثبت نشده است.</p>
+              <p className="text-sm text-sx-muted">پوینتی ثبت نشده است.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

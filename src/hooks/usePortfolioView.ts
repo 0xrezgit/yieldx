@@ -41,6 +41,8 @@ export interface AirdropTotals {
   programs: number;
 }
 
+import { projectCycleMarketsIntoPositions } from '../lib/portfolio/cycle-bridge';
+
 /**
  * Positions + live quotes → valuations. Time ticks every 30s so ages and debt
  * interest move. When every open position is priced from fresh market data, a
@@ -48,7 +50,11 @@ export interface AirdropTotals {
  */
 export function usePortfolioView() {
   const store = usePortfolio();
-  const { quotes, refresh, refreshing, updatedAt } = useQuotes(store.positions);
+  const allPositions = useMemo(
+    () => (store.positions === null ? null : projectCycleMarketsIntoPositions(store.cycleData, store.positions)),
+    [store.cycleData, store.positions],
+  );
+  const { quotes, refresh, refreshing, updatedAt } = useQuotes(allPositions);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -59,7 +65,7 @@ export function usePortfolioView() {
 
   // Live prices of loop debt tokens that differ from the market's asset (e.g. USDC debt on an ETH PT).
   const [debtPrices, setDebtPrices] = useState<Record<string, number>>({});
-  const debtSymbols = [...new Set((store.positions ?? []).filter((p) => p.loop && !p.loop.debtIsAccountingAsset && tokenInfo(p.loop.debtAsset)).map((p) => tokenInfo(p.loop!.debtAsset)!.symbol))].sort().join(',');
+  const debtSymbols = [...new Set((allPositions ?? []).filter((p) => p.loop && !p.loop.debtIsAccountingAsset && tokenInfo(p.loop.debtAsset)).map((p) => tokenInfo(p.loop!.debtAsset)!.symbol))].sort().join(',');
   useEffect(() => {
     if (!debtSymbols) return;
     const ctrl = new AbortController();
@@ -83,14 +89,14 @@ export function usePortfolioView() {
 
   const base = useMemo(
     () =>
-      (store.positions ?? []).map((p) => {
+      (allPositions ?? []).map((p) => {
         const q = quotes[quoteKey(p)];
         const quote = q?.quote ?? null;
         const debtSym = p.loop && !p.loop.debtIsAccountingAsset ? tokenInfo(p.loop.debtAsset)?.symbol : undefined;
         const v = valuePosition(p, quote, now, defaultExitSettings, debtSym ? debtPrices[debtSym] ?? null : null);
         return { p, v, a: analyzePosition(p, v, quote), alerts: positionAlerts(p, v), quote, q };
       }),
-    [store.positions, quotes, now, debtPrices],
+    [allPositions, quotes, now, debtPrices],
   );
 
   const programs = useMemo(() => {
@@ -128,7 +134,9 @@ export function usePortfolioView() {
     if (!updatedAt || !views.length) return;
     const at = new Date().toISOString();
     const live = (x: PositionView) => x.v.status === 'closed' || (x.v.tokenPrice.quality !== 'missing' && x.v.tokenPrice.quality !== 'stale' && x.v.assetUsd.quality !== 'missing' && x.v.assetUsd.quality !== 'stale');
+    const savedIds = new Set((store.positions ?? []).map((p) => p.id));
     for (const x of views) {
+      if (!savedIds.has(x.p.id)) continue;
       if (x.v.status === 'closed' || !live(x) || !Number.isFinite(x.v.netValueUsd)) continue;
       const next = appendSnapshot(x.p.snapshots, positionSnapshot(x.v, at));
       if (next !== x.p.snapshots) save({ ...x.p, snapshots: next }, false);
@@ -140,5 +148,5 @@ export function usePortfolioView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only after a refresh completes
   }, [updatedAt]);
 
-  return { ...store, views, totals, airdropTotals, quotes, refresh, refreshing, updatedAt, now };
+  return { ...store, positions: allPositions, views, totals, airdropTotals, quotes, refresh, refreshing, updatedAt, now };
 }
