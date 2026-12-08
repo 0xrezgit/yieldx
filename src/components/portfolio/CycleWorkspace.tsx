@@ -12,9 +12,11 @@ import {
   Layers,
   Pencil,
   Plus,
+  Repeat,
   RotateCcw,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import type { CapitalCycleState, CycleMarket, FinancialEvent, PricingStatus } from '../../types/cycle';
 import type { Position } from '../../types/position';
@@ -90,7 +92,7 @@ export function CycleWorkspace({
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const [confirmDeleteMarketId, setConfirmDeleteMarketId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
-  const [timelineDesc, setTimelineDesc] = useState(true);
+  const [timelineDesc, setTimelineDesc] = useState(false);
   const [fetchedPrices, setFetchedPrices] = useState<Record<string, { priceUsd: number; at: string; source: PricingStatus }>>({});
 
   const mergedCycleData = useMemo(
@@ -784,26 +786,142 @@ export function CycleWorkspace({
             </div>
           ) : (
             (() => {
-              const ordered = timelineDesc ? [...computed.activeEvents].reverse() : computed.activeEvents;
-              const groups: { dateLabel: string; items: FinancialEvent[] }[] = [];
-              for (const ev of ordered) {
-                const label = formatDate(ev.at);
+              const totalChrono = computed.activeEvents.length;
+              const indexed = computed.activeEvents.map((ev, i) => ({ ev, stepNum: i + 1 }));
+              const ordered = timelineDesc ? [...indexed].reverse() : indexed;
+
+              const groups: { dateLabel: string; items: { ev: FinancialEvent; stepNum: number }[] }[] = [];
+              for (const item of ordered) {
+                const label = formatDate(item.ev.at);
                 const last = groups[groups.length - 1];
-                if (last && last.dateLabel === label) last.items.push(ev);
-                else groups.push({ dateLabel: label, items: [ev] });
+                if (last && last.dateLabel === label) last.items.push(item);
+                else groups.push({ dateLabel: label, items: [item] });
               }
-              const badgeTone = (type: FinancialEvent['type']): 'accent' | 'warning' | 'muted' => {
-                if (type === 'claim_reward' || type === 'settlement' || type === 'external_deposit') return 'accent';
-                if (type === 'sell_position' || type === 'external_withdrawal' || type === 'pay_fee') return 'warning';
-                return 'muted';
+
+              const claimedTotalUsd = computed.activeEvents
+                .filter((e) => e.type === 'claim_reward' && e.usdValueAtTime !== null)
+                .reduce((s, e) => s + (e.usdValueAtTime ?? 0), 0);
+              const loopedTotalUsd = computed.activeEvents
+                .filter(
+                  (e) =>
+                    (e.type === 'reinvest_market' ||
+                      ((e.type === 'buy_yt' || e.type === 'rebuy_yt') &&
+                        e.sourceAllocations?.some((a) => a.sourceType === 'lot'))) &&
+                    e.usdValueAtTime !== null,
+                )
+                .reduce((s, e) => s + (e.usdValueAtTime ?? 0), 0);
+
+              const flowMeta = (ev: FinancialEvent): {
+                label: string;
+                tone: 'accent' | 'warning' | 'muted' | 'success';
+                dotClass: string;
+              } => {
+                const isLotBuy =
+                  ev.type === 'reinvest_market' ||
+                  ((ev.type === 'buy_yt' || ev.type === 'rebuy_yt') &&
+                    Boolean(ev.sourceAllocations?.some((a) => a.sourceType === 'lot')));
+                if (ev.type === 'claim_reward') {
+                  return {
+                    label: 'پاداش دریافت‌شده · آماده لوپ نقد',
+                    tone: 'success',
+                    dotClass: 'bg-sx-green text-black',
+                  };
+                }
+                if (isLotBuy) {
+                  return {
+                    label: 'لوپ نقد · ورود با دارایی پرتفوی',
+                    tone: 'accent',
+                    dotClass: 'bg-sx-accent text-black',
+                  };
+                }
+                if (ev.type === 'external_deposit') {
+                  return {
+                    label: 'ورود سرمایه جدید',
+                    tone: 'success',
+                    dotClass: 'bg-sx-green text-black',
+                  };
+                }
+                if (ev.type === 'buy_yt' || ev.type === 'rebuy_yt') {
+                  return {
+                    label: 'خرید با سرمایه جدید',
+                    tone: 'muted',
+                    dotClass: 'bg-sx-raised text-sx-text border border-sx-border',
+                  };
+                }
+                if (ev.type === 'settlement' || ev.type === 'sell_position') {
+                  return {
+                    label: 'تسویه / بازگشت به پرتفوی',
+                    tone: 'accent',
+                    dotClass: 'bg-sx-accent text-black',
+                  };
+                }
+                if (ev.type === 'external_withdrawal' || ev.type === 'pay_fee') {
+                  return {
+                    label: 'خروج سرمایه / کارمزد',
+                    tone: 'warning',
+                    dotClass: 'bg-sx-orange text-black',
+                  };
+                }
+                return {
+                  label: 'جابه‌جایی / تبدیل دارایی',
+                  tone: 'muted',
+                  dotClass: 'bg-sx-raised text-sx-text border border-sx-border',
+                };
               };
+
               return (
                 <div className="flex flex-col gap-4">
+                  {/* Capital Flow Summary Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Wallet size={12} className="text-sx-accent" aria-hidden /> سرمایه جدید ورودی
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-text">
+                        <Usd x={summary.totalNewCapitalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Sparkles size={12} className="text-sx-green" aria-hidden /> پاداش‌های Claim شده
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-green">
+                        <Usd x={claimedTotalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-accent/30 bg-sx-accent/8 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Repeat size={12} className="text-sx-accent" aria-hidden /> چرخش در لوپ نقد
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-accent">
+                        <Usd x={loopedTotalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Coins size={12} className="text-sx-muted" aria-hidden /> آماده چرخش در پرتفوی
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-text">
+                        {summary.heldAssetsValueUsd === null ? '—' : <Usd x={summary.heldAssetsValueUsd} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Order Switcher */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sx-border bg-sx-raised/30 px-3.5 py-2.5">
                     <span className="text-xs text-sx-muted">
-                      مجموع <strong className="text-sx-text"><Num>{formatNumber(computed.activeEvents.length, 0)}</Num></strong> رویداد ثبت‌شده
+                      مسیر گام‌به‌گام <strong className="text-sx-text"><Num>{formatNumber(totalChrono, 0)}</Num></strong> رویداد ثبت‌شده
                     </span>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTimelineDesc(false)}
+                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                          !timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
+                        }`}
+                      >
+                        ترتیب زمانی (قدم به قدم)
+                      </button>
                       <button
                         type="button"
                         onClick={() => setTimelineDesc(true)}
@@ -812,15 +930,6 @@ export function CycleWorkspace({
                         }`}
                       >
                         جدیدترین اول
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTimelineDesc(false)}
-                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                          !timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
-                        }`}
-                      >
-                        ترتیب زمانی
                       </button>
                     </div>
                   </div>
@@ -833,16 +942,22 @@ export function CycleWorkspace({
                         </span>
                         <div className="h-px flex-1 bg-sx-border/60" aria-hidden />
                       </div>
-                      <ol className="relative border-r border-sx-border pr-4 flex flex-col gap-2.5">
-                        {grp.items.map((ev) => {
+                      <ol className="relative border-r border-sx-border pr-6 flex flex-col gap-2.5">
+                        {grp.items.map(({ ev, stepNum }) => {
                           const mkt = ev.marketId ? mergedCycleData.markets.find((m) => m.id === ev.marketId) : undefined;
                           const proj = ev.projectId ? mergedCycleData.projects.find((p) => p.id === ev.projectId) : undefined;
                           const proto = (mkt?.protocol || proj?.protocol || 'pendle') as ProtocolId;
                           const isExpanded = selectedEvent?.id === ev.id;
                           const isConfirmingDel = confirmDeleteEventId === ev.id;
+                          const meta = flowMeta(ev);
                           return (
                             <li key={ev.id} className="relative">
-                              <span className="absolute -right-[21px] top-4 size-2.5 rounded-full bg-sx-accent ring-4 ring-sx-surface" aria-hidden />
+                              <span
+                                className={`absolute -right-[35px] top-3.5 grid place-items-center size-5 rounded-full text-[11px] font-bold ring-4 ring-sx-surface num ${meta.dotClass}`}
+                                aria-label={`مرحله ${stepNum}`}
+                              >
+                                {formatNumber(stepNum, 0)}
+                              </span>
                               <div className="rounded-xl border border-sx-border bg-sx-surface hover:bg-sx-raised/35 transition-colors overflow-hidden">
                                 <button
                                   type="button"
@@ -850,15 +965,21 @@ export function CycleWorkspace({
                                   className="w-full text-right p-3.5 flex flex-wrap items-center justify-between gap-3"
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
-                                    <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={24} />
+                                    <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={26} />
                                     <div className="flex flex-col gap-1 min-w-0">
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-medium text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
-                                        {mkt && <Chip tone={badgeTone(ev.type)}>{mkt.name}</Chip>}
+                                        <span className="font-semibold text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
+                                        <Chip tone={meta.tone}>{meta.label}</Chip>
+                                        {mkt && <Chip tone="muted">{mkt.name}</Chip>}
                                         {ev.cycleId && <Chip tone="accent">{cycleName(ev.cycleId)}</Chip>}
                                         {ev.investmentGoal && <Chip tone="muted">{goalLabel(ev.investmentGoal)}</Chip>}
                                       </div>
-                                      <span className="text-[11px] text-sx-muted">{formatDateTime(ev.at)}</span>
+                                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-sx-muted">
+                                        <span>{formatDateTime(ev.at)}</span>
+                                        {ev.marketUnits && ev.marketUnits > 0 ? (
+                                          <span>· <Num>{formatNumber(ev.marketUnits, 2)}</Num> واحد {mkt?.assetType ?? 'YT'}</span>
+                                        ) : null}
+                                      </div>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-3 text-sm shrink-0">
@@ -886,7 +1007,7 @@ export function CycleWorkspace({
                                           منابع تأمین:{' '}
                                           {ev.sourceAllocations.map((sa, idx) => (
                                             <span key={idx} className="inline-block ml-2">
-                                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
+                                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی (لوپ نقد)' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
                                             </span>
                                           ))}
                                         </div>

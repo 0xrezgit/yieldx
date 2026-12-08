@@ -54,11 +54,137 @@ export function sumSeparateFeesUsd(fees: EventFee[]): { total: number; separate:
   return { total: roundUsd(total), separate: roundUsd(separate), hasUnpriced };
 }
 
+function localDayKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function looseAssetKey(a: Pick<AssetRef, 'symbol' | 'chain'>): string {
+  return `${a.symbol.trim().toUpperCase()}::${a.chain.trim().toLowerCase()}`;
+}
+
+function producedAssetKeys(e: FinancialEvent): Set<string> {
+  const keys = new Set<string>();
+  if (
+    e.toAsset &&
+    (e.type === 'external_deposit' ||
+      e.type === 'receive_asset' ||
+      e.type === 'claim_reward' ||
+      e.type === 'sell_position' ||
+      e.type === 'settlement' ||
+      e.type === 'convert_asset' ||
+      e.type === 'sell_asset' ||
+      e.type === 'cross_chain_transfer' ||
+      e.type === 'internal_transfer')
+  ) {
+    keys.add(looseAssetKey(e.toAsset));
+  }
+  return keys;
+}
+
+function consumedAssetKeys(e: FinancialEvent): Set<string> {
+  const keys = new Set<string>();
+  const isConsumer =
+    e.type === 'reinvest_market' ||
+    e.type === 'convert_asset' ||
+    e.type === 'sell_asset' ||
+    e.type === 'cross_chain_transfer' ||
+    e.type === 'internal_transfer' ||
+    e.type === 'external_withdrawal' ||
+    ((e.type === 'buy_yt' || e.type === 'rebuy_yt') &&
+      Boolean(e.sourceAllocations?.some((a) => a.sourceType === 'lot')));
+
+  if (!isConsumer) return keys;
+  if (e.fromAsset) keys.add(looseAssetKey(e.fromAsset));
+  if (e.sourceAllocations) {
+    for (const alloc of e.sourceAllocations) {
+      if (alloc.sourceType === 'lot' || e.type === 'reinvest_market') {
+        keys.add(looseAssetKey(alloc.asset));
+      }
+    }
+  }
+  return keys;
+}
+
 export function sortFinancialEvents(events: FinancialEvent[]): FinancialEvent[] {
-  return events
+  const base = events
     .map((e, i) => ({ e, i, t: new Date(e.at).getTime() }))
-    .sort((a, b) => a.t - b.t || a.i - b.i)
-    .map((x) => x.e);
+    .sort((a, b) => a.t - b.t || a.i - b.i);
+
+  const result: FinancialEvent[] = [];
+  let idx = 0;
+  while (idx < base.length) {
+    const day = localDayKey(base[idx].t);
+    let end = idx + 1;
+    while (end < base.length && localDayKey(base[end].t) === day) end++;
+
+    if (end - idx === 1) {
+      result.push(base[idx].e);
+      idx = end;
+      continue;
+    }
+
+    const group = base.slice(idx, end);
+    const n = group.length;
+    const prod = group.map((x) => producedAssetKeys(x.e));
+    const cons = group.map((x) => consumedAssetKeys(x.e));
+    const adj: number[][] = Array.from({ length: n }, () => []);
+    const indeg = new Array<number>(n).fill(0);
+
+    for (let u = 0; u < n; u++) {
+      if (prod[u].size === 0) continue;
+      for (let v = 0; v < n; v++) {
+        if (u === v || cons[v].size === 0) continue;
+        let overlap = false;
+        for (const k of prod[u]) {
+          if (cons[v].has(k)) {
+            overlap = true;
+            break;
+          }
+        }
+        if (!overlap) continue;
+        let reverseOverlap = false;
+        if (prod[v].size > 0 && cons[u].size > 0) {
+          for (const k of prod[v]) {
+            if (cons[u].has(k)) {
+              reverseOverlap = true;
+              break;
+            }
+          }
+        }
+        if (reverseOverlap && u > v) continue;
+        adj[u].push(v);
+        indeg[v]++;
+      }
+    }
+
+    const used = new Array<boolean>(n).fill(false);
+    for (let step = 0; step < n; step++) {
+      let pick = -1;
+      for (let k = 0; k < n; k++) {
+        if (!used[k] && indeg[k] === 0) {
+          pick = k;
+          break;
+        }
+      }
+      if (pick === -1) {
+        for (let k = 0; k < n; k++) {
+          if (!used[k]) {
+            pick = k;
+            break;
+          }
+        }
+      }
+      used[pick] = true;
+      result.push(group[pick].e);
+      for (const nxt of adj[pick]) {
+        indeg[nxt] = Math.max(0, indeg[nxt] - 1);
+      }
+    }
+    idx = end;
+  }
+
+  return result;
 }
 
 /** Effective market status respecting maturity without deleting history or assuming 0 value. */

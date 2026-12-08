@@ -511,4 +511,63 @@ describe('YT Capital Cycle Engine — 13 Mandatory Scenarios', () => {
     expect(parsed).not.toBeNull();
     expect(parsed!.cycleData?.events).toHaveLength(4);
   });
+
+  it('Scenario 14: Same-Day Causal Ordering — places Claim before same-day Reinvest even when Reinvest has an earlier clock time', () => {
+    const asset = { symbol: 'RWD', chain: 'Ethereum' };
+    const state: CapitalCycleState = {
+      ...emptyCycleState(),
+      projects: [proj('p1', 'Pendle')],
+      markets: [
+        mkt('m1', 'p1', 'YT-Old', 10, 'Ethereum', { status: 'settled' }),
+        mkt('m2', 'p1', 'YT-New', 120, 'Ethereum', { status: 'active', manualPriceUsd: 0.04 }),
+      ],
+      events: [
+        {
+          id: 'e1',
+          at: '2026-10-01T10:00:00.000Z',
+          type: 'buy_yt',
+          projectId: 'p1',
+          marketId: 'm1',
+          marketUnits: 500,
+          usdValueAtTime: 20,
+          pricingStatus: 'manual',
+          fees: [],
+          note: '',
+        },
+        {
+          id: 'e3-reinvest',
+          at: new Date(2026, 11, 8, 8, 0).toISOString(),
+          type: 'reinvest_market',
+          projectId: 'p1',
+          marketId: 'm2',
+          marketUnits: 400,
+          fromAsset: asset,
+          fromAmount: 16,
+          usdValueAtTime: 16,
+          pricingStatus: 'manual',
+          sourceAllocations: [{ sourceType: 'lot', asset, amount: 16, usdValueAtUse: 16 }],
+          fees: [],
+          note: '',
+        },
+        {
+          id: 'e2-claim',
+          at: new Date(2026, 11, 8, 20, 0).toISOString(),
+          type: 'claim_reward',
+          projectId: 'p1',
+          marketId: 'm1',
+          toAsset: asset,
+          toAmount: 16,
+          usdValueAtTime: 16,
+          pricingStatus: 'manual',
+          fees: [],
+          note: '',
+        },
+      ],
+    };
+
+    const res = computeCyclePortfolioState(state, {}, Date.UTC(2026, 11, 9));
+    expect(res.activeEvents.map((e) => e.id)).toEqual(['e1', 'e2-claim', 'e3-reinvest']);
+    expect(res.heldAssets).toHaveLength(0);
+    expect(res.summary.totalNewCapitalUsd).toBe(20);
+  });
 });
