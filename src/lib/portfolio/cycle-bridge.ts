@@ -138,12 +138,17 @@ export function projectLegacyPositionsIntoCycle(
   const markets = [...cycleData.markets];
   const events = [...cycleData.events];
 
-  const existingEventIds = new Set(events.map((e) => e.legacyEventId).filter(Boolean));
+  const existingEventIds = new Set<string>();
+  for (const e of events) {
+    existingEventIds.add(e.id);
+    if (e.legacyEventId) existingEventIds.add(e.legacyEventId);
+  }
   const marketByLegacyPos = new Map(
     markets.filter((m) => m.legacyPositionId || m.linkedPositionId).map((m) => [(m.legacyPositionId ?? m.linkedPositionId)!, m]),
   );
 
   for (const p of positions) {
+    if (p.id.startsWith('cycle-mkt-')) continue;
     const protoLabel = protocols[p.protocol as ProtocolId]?.name ?? p.protocol;
     const projectLabel = p.platform ? `${protoLabel} · ${p.platform}` : protoLabel;
 

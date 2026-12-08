@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Position } from '../types/position';
 import protocols from '../config/protocols.json';
-import { fetchMarket } from '../lib/data/market-data';
+import { fetchMarket, fetchMarketsShared } from '../lib/data/market-data';
 import { quoteFromMarket, type MarketQuote } from '../lib/portfolio/valuation';
 import { DAY_MS } from '../lib/utils/math';
 
@@ -23,6 +23,52 @@ export interface QuoteState {
   loading: boolean;
 }
 
+interface QuoteTarget {
+  protocol: Position['protocol'];
+  marketId: string;
+  marketName: string;
+  assetSymbol: string;
+  chain: string;
+  maturity: string;
+  days: number;
+}
+
+async function resolveAndFetchMarket(t: QuoteTarget) {
+  try {
+    return await fetchMarket(t.protocol, t.marketId, t.days);
+  } catch {
+    // Fallback: if marketId was a symbol/underlying address (older saved CycleMarket), match against live list
+    const { markets } = await fetchMarketsShared(t.protocol);
+    const nameLower = t.marketName.trim().toLowerCase();
+    const symLower = t.assetSymbol.trim().toLowerCase();
+    const chainLower = t.chain.trim().toLowerCase();
+    const targetMatMs = new Date(t.maturity).getTime();
+
+    const candidates = markets.filter((m) => {
+      const mName = m.name.trim().toLowerCase();
+      const mSym = (m.asset?.symbol ?? '').trim().toLowerCase();
+      const mChain = m.chain.trim().toLowerCase();
+      const nameHit =
+        (nameLower && (mName === nameLower || mName.includes(nameLower))) ||
+        (symLower && (mSym === symLower || mName === symLower || mName.includes(symLower)));
+      const chainHit = !chainLower || mChain === chainLower || (chainLower === 'ethereum' && mChain === 'mainnet');
+      return nameHit && chainHit;
+    });
+
+    if (!candidates.length) throw new Error('No matching live market');
+
+    let best = candidates[0];
+    if (Number.isFinite(targetMatMs) && candidates.length > 1) {
+      best = candidates.reduce((a, b) => {
+        const da = Math.abs(new Date(a.maturity).getTime() - targetMatMs);
+        const db = Math.abs(new Date(b.maturity).getTime() - targetMatMs);
+        return db < da ? b : a;
+      });
+    }
+    return await fetchMarket(t.protocol, best.id, t.days);
+  }
+}
+
 /**
  * Live quotes for the markets of the given positions.
  * A failed refresh keeps the previous quote but flags it, so it is shown as stale,
@@ -36,14 +82,22 @@ export function useQuotes(positions: Position[] | null) {
 
   // One request per market; history covers the oldest holding (protocols that have it).
   const targets = useMemo(() => {
-    const map = new Map<string, { protocol: Position['protocol']; marketId: string; days: number }>();
+    const map = new Map<string, QuoteTarget>();
     for (const p of positions ?? []) {
       if (!protocols[p.protocol]?.liveData) continue;
       const first = p.events.reduce((m, e) => Math.min(m, new Date(e.at).getTime()), Infinity);
       const days = protocols[p.protocol].historyAvailable && Number.isFinite(first) ? Math.min(365, Math.max(MIN_HISTORY_DAYS, Math.ceil((Date.now() - first) / DAY_MS) + 2)) : 0;
       const k = quoteKey(p);
       const prev = map.get(k);
-      map.set(k, { protocol: p.protocol, marketId: p.marketId, days: Math.max(prev?.days ?? 0, days) });
+      map.set(k, {
+        protocol: p.protocol,
+        marketId: p.marketId,
+        marketName: p.marketName,
+        assetSymbol: p.assetSymbol,
+        chain: p.chain,
+        maturity: p.maturity,
+        days: Math.max(prev?.days ?? 0, days),
+      });
     }
     return [...map.entries()];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the set of markets changes
@@ -61,9 +115,9 @@ export function useQuotes(positions: Position[] | null) {
     const queue = [...targets];
     const worker = async () => {
       for (let t = queue.shift(); t; t = queue.shift()) {
-        const [k, { protocol, marketId, days }] = t;
+        const [k, target] = t;
         try {
-          const { market, history } = await fetchMarket(protocol, marketId, days);
+          const { market, history } = await resolveAndFetchMarket(target);
           setQuotes((q) => ({ ...q, [k]: { quote: quoteFromMarket(market, history), assetSymbol: market.assetSymbol ?? null, error: null, loading: false } }));
         } catch {
           setQuotes((q) => {

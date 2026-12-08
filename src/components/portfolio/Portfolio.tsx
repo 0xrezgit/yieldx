@@ -500,7 +500,7 @@ export function MaturedSection({ views, onSettle }: { views: PositionView[]; onS
 }
 
 export default function Portfolio() {
-  const { positions, views, totals, airdropTotals, history, save, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
+  const { positions, views, totals, airdropTotals, history, save, remove, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
   const [f, setF] = useState<Filters>(ALL);
   const [message, setMessage] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -685,9 +685,22 @@ export default function Portfolio() {
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-sx-border pt-5">
-              <Figure label="سرمایه">
-                <Usd x={totals.investedUsd} />
-              </Figure>
+              {(() => {
+                const hasReinvest = computedCycle.activeEvents.some((e) => e.type === 'reinvest_market');
+                const externalCapital =
+                  hasReinvest && computedCycle.summary.totalNewCapitalUsd > 0
+                    ? computedCycle.summary.totalNewCapitalUsd
+                    : totals.investedUsd;
+                const reinvestedHint =
+                  hasReinvest && totals.investedUsd > externalCapital + 0.01 ? (
+                    <>با چرخه مجدد: <Usd x={totals.investedUsd} /></>
+                  ) : undefined;
+                return (
+                  <Figure label="سرمایه" hint={reinvestedHint}>
+                    <Usd x={externalCapital} />
+                  </Figure>
+                );
+              })()}
               <Figure label="تحقق‌یافته">
                 <Pnl usd={totals.realizedUsd} size="sm" word={false} />
               </Figure>
@@ -796,6 +809,7 @@ export default function Portfolio() {
         positions={positions ?? []}
         views={views}
         onSavePosition={save}
+        onRemovePosition={remove}
       />
 
       {showOpModal && (
@@ -837,6 +851,7 @@ export default function Portfolio() {
           view={editingView}
           cycleData={mergedCycleState}
           onSavePosition={save}
+          onRemovePosition={remove}
           onSaveCycleData={saveCycleData}
           onClose={() => setEditingView(null)}
         />
