@@ -26,7 +26,9 @@ import {
   MARKET_STATUS_FA,
   MARKET_STATUS_TONE,
 } from '../../lib/portfolio/cycle-storage';
+import { fetchMarket } from '../../lib/data/market-data';
 import { lookupRewardPrice } from '../../lib/portfolio/price-lookup';
+import type { ProtocolId } from '../../types/protocol';
 import { chainFa } from '../../lib/portfolio/labels';
 import { newId } from '../../lib/portfolio/portfolio';
 import { tokenInfo } from '../../lib/portfolio/tokens';
@@ -133,6 +135,52 @@ export function CycleWorkspace({
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by held asset keys
   }, [heldKeySignature]);
+
+  // Auto-fetch live Pendle / DEX prices for open CycleMarkets with a liveMarketId
+  const liveMktSignature = mergedCycleData.markets
+    .filter((m) => m.liveMarketId && m.status === 'active')
+    .map((m) => `${m.id}:${m.protocol ?? 'pendle'}:${m.liveMarketId}:${m.assetType}`)
+    .sort()
+    .join('|');
+  useEffect(() => {
+    const targets = mergedCycleData.markets.filter(
+      (m) =>
+        m.liveMarketId &&
+        m.status === 'active' &&
+        !livePrices[m.id] &&
+        !livePrices[`cycle-mkt-${m.id}`] &&
+        !m.manualPriceUsd,
+    );
+    if (!targets.length) return;
+    const ctrl = new AbortController();
+    Promise.all(
+      targets.map(async (m) => {
+        const proto = (m.protocol || 'pendle').toLowerCase() as ProtocolId;
+        try {
+          const { market } = await fetchMarket(proto, m.liveMarketId!, 0, ctrl.signal);
+          const tokenPx = m.assetType.toUpperCase() === 'PT' ? market.ptPrice : market.ytPrice;
+          const assetUsd = market.underlyingPrice ?? 1;
+          if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
+            return [
+              m.id,
+              { priceUsd: tokenPx * assetUsd, at: new Date().toISOString(), source: 'market' as PricingStatus },
+            ] as const;
+          }
+        } catch {
+          // ignore
+        }
+        return null;
+      }),
+    )
+      .then((entries) => {
+        if (ctrl.signal.aborted) return;
+        const valid = entries.filter((x): x is readonly [string, { priceUsd: number; at: string; source: PricingStatus }] => x !== null);
+        if (valid.length > 0) setFetchedPrices((prev) => ({ ...prev, ...Object.fromEntries(valid) }));
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by live market signature
+  }, [liveMktSignature]);
 
   const filterOptions = useMemo(() => {
     const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
@@ -468,9 +516,13 @@ export function CycleWorkspace({
                 {computed.marketReports
                   .filter((mr) => !selectedProjectId || mr.market.projectId === selectedProjectId)
                   .map((mr) => {
-                    const linkedView = mr.market.legacyPositionId
-                      ? views.find((v) => v.p.id === mr.market.legacyPositionId)
-                      : undefined;
+                    const linkedView =
+                      (mr.market.legacyPositionId ? views.find((v) => v.p.id === mr.market.legacyPositionId) : undefined) ??
+                      views.find((v) => v.p.id === `cycle-mkt-${mr.market.id}`);
+                    const hasLiveApiPrice =
+                      (linkedView && linkedView.v.tokenPrice.quality !== 'missing' && linkedView.v.tokenPrice.quality !== 'manual') ||
+                      combinedPrices[mr.market.id]?.source === 'market' ||
+                      combinedPrices[`cycle-mkt-${mr.market.id}`]?.source === 'market';
                     return (
                       <div key={mr.market.id} className="rounded-xl border border-sx-border bg-sx-surface p-4 flex flex-col gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -481,12 +533,13 @@ export function CycleWorkspace({
                             <span className="text-xs text-sx-muted">{chainFa(mr.market.chain)}</span>
                             {mr.market.investmentGoal && <Chip tone="accent">{goalLabel(mr.market.investmentGoal)}</Chip>}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Chip tone={MARKET_STATUS_TONE[mr.effectiveStatus]}>{MARKET_STATUS_FA[mr.effectiveStatus]}</Chip>
+                            {hasLiveApiPrice && <Chip tone="accent">قیمت زنده API</Chip>}
                             {mr.totalBoughtUnits <= 0 && mr.effectiveStatus !== 'closed' && (
                               <Chip tone="warning">مقدار توکن وارد نشده</Chip>
                             )}
-                            {linkedView && onSavePosition && (mr.effectiveStatus === 'expired' || mr.effectiveStatus === 'claim_pending') && (
+                            {linkedView && (mr.effectiveStatus === 'expired' || mr.effectiveStatus === 'claim_pending') && (
                               <button
                                 type="button"
                                 className={btn.secondary}

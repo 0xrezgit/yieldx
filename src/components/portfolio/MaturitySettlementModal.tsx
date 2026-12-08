@@ -175,6 +175,9 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
         };
       });
 
+    const isCycleProjected = p.id.startsWith('cycle-mkt-');
+    const cycleMarketId = isCycleProjected ? p.id.replace(/^cycle-mkt-/, '') : null;
+
     // 1. Update Position with maturitySettlement and real claim event(s) — NEVER a market sell!
     const existingCleanEvents = p.events.filter((e) => !e.note?.includes('[maturity-settlement]'));
     const newPositionEvents: PositionEvent[] =
@@ -203,21 +206,23 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
             note: `[maturity-settlement] ${note.trim() || 'تسویه سررسید و Claim پاداش'}${txHash.trim() ? ` · ${txHash.trim()}` : ''}`,
           }));
 
-    const updatedPosition: Position = {
-      ...p,
-      updatedAt: new Date().toISOString(),
-      events: [...existingCleanEvents, ...newPositionEvents],
-      maturitySettlement: {
-        status,
-        settledAt,
-        rewards: rewardRecords,
-        claimFeeUsd: Number.isFinite(claimFeeUsd) ? claimFeeUsd : 0,
-        gasUsd: Number.isFinite(gasUsd) ? gasUsd : 0,
-        txHash: txHash.trim() || undefined,
-        note: note.trim() || undefined,
-      },
-    };
-    onSavePosition(updatedPosition);
+    if (!isCycleProjected) {
+      const updatedPosition: Position = {
+        ...p,
+        updatedAt: new Date().toISOString(),
+        events: [...existingCleanEvents, ...newPositionEvents],
+        maturitySettlement: {
+          status,
+          settledAt,
+          rewards: rewardRecords,
+          claimFeeUsd: Number.isFinite(claimFeeUsd) ? claimFeeUsd : 0,
+          gasUsd: Number.isFinite(gasUsd) ? gasUsd : 0,
+          txHash: txHash.trim() || undefined,
+          note: note.trim() || undefined,
+        },
+      };
+      onSavePosition(updatedPosition);
+    }
 
     // 2. Sync into CapitalCycleState so claimed assets automatically appear in Held Assets («دارایی‌های نگهداری‌شده»)
     onSaveCycleData((prev) => {
@@ -242,7 +247,7 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
 
       let markets = [...prev.markets];
       let market: CycleMarket | undefined = markets.find(
-        (m) => m.legacyPositionId === p.id || m.linkedPositionId === p.id,
+        (m) => (cycleMarketId && m.id === cycleMarketId) || m.legacyPositionId === p.id || m.linkedPositionId === p.id,
       );
       const cycleStatus: MarketStatus = status;
       if (!market) {
@@ -258,8 +263,8 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
           startDate: p.createdAt,
           maturityDate: p.maturity,
           status: cycleStatus,
-          legacyPositionId: p.id,
-          linkedPositionId: p.id,
+          legacyPositionId: isCycleProjected ? undefined : p.id,
+          linkedPositionId: isCycleProjected ? undefined : p.id,
           investmentGoal: p.investmentGoal,
           notes: p.note || '',
           createdAt: p.createdAt,
@@ -267,6 +272,7 @@ export function MaturitySettlementModal({ view, onSavePosition, onSaveCycleData,
         };
         markets.push(market);
       } else {
+        project = projects.find((pr) => pr.id === market!.projectId) ?? project;
         markets = markets.map((m) => (m.id === market!.id ? { ...m, status: cycleStatus, updatedAt: now } : m));
       }
 

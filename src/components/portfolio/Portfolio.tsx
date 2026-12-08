@@ -88,7 +88,7 @@ function sortViews(views: PositionView[], key: SortKey, dir: 1 | -1): PositionVi
  * many positions stay comparable. On narrow screens the table scrolls sideways
  * while the position column stays pinned.
  */
-export function PositionTable({ views, onEdit }: { views: PositionView[]; onEdit?: (x: PositionView) => void }) {
+export function PositionTable({ views, onEdit, onSettle }: { views: PositionView[]; onEdit?: (x: PositionView) => void; onSettle?: (x: PositionView) => void }) {
   const router = useRouter();
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'value', dir: -1 });
   const rows = sortViews(views, sort.key, sort.dir);
@@ -109,7 +109,7 @@ export function PositionTable({ views, onEdit }: { views: PositionView[]; onEdit
   };
   return (
     <>
-    <PositionCards rows={rows} onEdit={onEdit} />
+    <PositionCards rows={rows} onEdit={onEdit} onSettle={onSettle} />
     <div className="hidden md:block sx-card overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[56rem] text-sm">
@@ -172,6 +172,18 @@ export function PositionTable({ views, onEdit }: { views: PositionView[]; onEdit
                   <td className="px-4 py-3.5 whitespace-nowrap">{v.status === 'closed' ? <span className="text-sx-faint">—</span> : <QualityBadge q={v.tokenPrice.quality} />}</td>
                   <td className="pl-4 py-3.5 whitespace-nowrap">
                     <div className="flex items-center justify-end gap-1.5">
+                      {onSettle && v.matured && v.status !== 'closed' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSettle(x);
+                          }}
+                          className={`${btn.secondary} !min-h-8 !px-2.5 !text-xs`}
+                        >
+                          تسویه
+                        </button>
+                      )}
                       {onEdit && (
                         <button
                           type="button"
@@ -200,7 +212,7 @@ export function PositionTable({ views, onEdit }: { views: PositionView[]; onEdit
 }
 
 /** Phones: one compact card per position — what it is, its value and result, how long is left. */
-function PositionCards({ rows, onEdit }: { rows: PositionView[]; onEdit?: (x: PositionView) => void }) {
+function PositionCards({ rows, onEdit, onSettle }: { rows: PositionView[]; onEdit?: (x: PositionView) => void; onSettle?: (x: PositionView) => void }) {
   return (
     <ul className="md:hidden flex flex-col gap-2">
       {rows.map((x) => {
@@ -239,19 +251,34 @@ function PositionCards({ rows, onEdit }: { rows: PositionView[]; onEdit?: (x: Po
               ) : (
                 <span />
               )}
-              {onEdit && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onEdit(x);
-                  }}
-                  className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
-                >
-                  <Pencil size={13} aria-hidden /> ویرایش
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {onSettle && v.matured && v.status !== 'closed' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSettle(x);
+                    }}
+                    className={`${btn.secondary} !min-h-8 !px-2.5 !text-xs`}
+                  >
+                    تسویه
+                  </button>
+                )}
+                {onEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onEdit(x);
+                    }}
+                    className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
+                  >
+                    <Pencil size={13} aria-hidden /> ویرایش
+                  </button>
+                )}
+              </div>
             </div>
           </>
         );
@@ -486,9 +513,33 @@ export default function Portfolio() {
     () => projectLegacyPositionsIntoCycle(positions ?? [], cycleData),
     [positions, cycleData],
   );
+  const liveMarketPrices = useMemo(() => {
+    const map: Record<string, { priceUsd: number; at: string; source: 'market' | 'manual' }> = {};
+    for (const x of views) {
+      if (x.v.tokenPrice.quality === 'missing' || x.v.assetUsd.quality === 'missing') continue;
+      const px = x.v.tokenPrice.value * x.v.assetUsd.value;
+      if (!Number.isFinite(px)) continue;
+      const entry = {
+        priceUsd: px,
+        at: updatedAt ? new Date(updatedAt).toISOString() : new Date().toISOString(),
+        source: (x.v.tokenPrice.quality === 'manual' ? 'manual' : 'market') as 'market' | 'manual',
+      };
+      map[x.p.id] = entry;
+      if (x.p.id.startsWith('cycle-mkt-')) {
+        map[x.p.id.replace(/^cycle-mkt-/, '')] = entry;
+      } else {
+        map[`legacy-mkt-${x.p.id}`] = entry;
+      }
+      if (x.p.marketId) {
+        map[x.p.marketId] = entry;
+        map[`${x.p.protocol}:${x.p.marketId}`] = entry;
+      }
+    }
+    return map;
+  }, [views, updatedAt]);
   const computedCycle = useMemo(
-    () => computeCyclePortfolioState(mergedCycleState, {}),
-    [mergedCycleState],
+    () => computeCyclePortfolioState(mergedCycleState, liveMarketPrices),
+    [mergedCycleState, liveMarketPrices],
   );
 
   const options = useMemo(() => {
@@ -704,7 +755,7 @@ export default function Portfolio() {
                 <Select label="وضعیت" value={f.status} onChange={(status) => setF({ ...f, status })} options={[{ value: 'all', label: 'همه' }, ...(['open', 'matured', 'closed'] as const).map((s) => ({ value: s, label: STATUS_FA[s] }))]} />
               </div>
             )}
-            {shown.length ? <PositionTable views={shown} onEdit={setEditingView} /> : <p className="sx-card text-sm text-sx-muted text-center py-10">پوزیشنی با این فیلترها نیست.</p>}
+            {shown.length ? <PositionTable views={shown} onEdit={setEditingView} onSettle={setSettlingView} /> : <p className="sx-card text-sm text-sx-muted text-center py-10">پوزیشنی با این فیلترها نیست.</p>}
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
@@ -741,6 +792,7 @@ export default function Portfolio() {
       <CycleWorkspace
         cycleData={cycleData}
         saveCycleData={saveCycleData}
+        livePrices={liveMarketPrices}
         positions={positions ?? []}
         views={views}
         onSavePosition={save}
