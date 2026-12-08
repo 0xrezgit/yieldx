@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Award,
+  BookOpen,
   Check,
   ChevronDown,
   Coins,
@@ -88,8 +90,11 @@ const DEFAULT_OP_FOR_GROUP: Record<OpGroup, OperationKind> = {
 const PLATFORM_IDS: ProtocolId[] = ['pendle', 'exponent', 'spectra'];
 
 const today = () => todayIso();
-const toIso = (d: string) =>
-  Number.isFinite(new Date(d).getTime()) ? new Date(d).toISOString() : new Date().toISOString();
+const toIso = (d: string) => {
+  if (d === today()) return new Date().toISOString();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Date(`${d}T12:00:00`).toISOString();
+  return Number.isFinite(new Date(d).getTime()) ? new Date(d).toISOString() : new Date().toISOString();
+};
 
 function StepSection({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -302,8 +307,40 @@ export function CycleOperationForm({
   };
 
   const submit = () => {
-    const at = toIso(date);
+    let at = toIso(date);
     const now = new Date().toISOString();
+
+    // Ensure same-day lot-consuming operations always receive a timestamp strictly after the consumed lot's acquisition
+    const consumedLotKeys: string[] = [];
+    if (op === 'buy_market' && fundingMode === 'held' && selectedLotKey) {
+      consumedLotKeys.push(selectedLotKey);
+    } else if (op === 'buy_market' && fundingMode === 'multi') {
+      for (const ms of multiSources) {
+        if (ms.lotKey && ms.lotKey !== '__ext__') consumedLotKeys.push(ms.lotKey);
+      }
+    } else if (
+      (op === 'convert_asset' ||
+        op === 'cross_chain_transfer' ||
+        op === 'external_withdrawal' ||
+        op === 'internal_transfer') &&
+      fromKey
+    ) {
+      consumedLotKeys.push(fromKey);
+    }
+    if (consumedLotKeys.length > 0) {
+      const maxLotMs = heldAssets
+        .filter((h) => consumedLotKeys.includes(h.assetKey))
+        .flatMap((h) => h.lots)
+        .reduce((mx, l) => Math.max(mx, new Date(l.acquiredAt).getTime()), -Infinity);
+      const atMs = new Date(at).getTime();
+      if (
+        Number.isFinite(maxLotMs) &&
+        new Date(atMs).toDateString() === new Date(maxLotMs).toDateString() &&
+        atMs <= maxLotMs
+      ) {
+        at = new Date(maxLotMs + 60_000).toISOString();
+      }
+    }
 
     if (op === 'buy_market') {
       if (!newMarketName.trim() && !state.markets.some((m) => m.id === marketId)) {
@@ -738,6 +775,17 @@ export function CycleOperationForm({
           options={opOptions}
         />
         <DateField label="تاریخ عملیات" value={date} onChange={setDate} max={today()} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-sx-muted">
+        <Link
+          href="/learn#walk-portfolio-cycle"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-sx-accent/30 bg-sx-accent/10 px-2.5 py-1 text-sx-accent hover:bg-sx-accent/15 transition-colors font-medium"
+        >
+          <BookOpen size={13} aria-hidden />
+          آموزش و مثال‌های موجودی کیف پول، سرمایه جدید و لوپ نقد
+        </Link>
+        <span className="text-sx-faint">موجودی آزاد کیف پول را واریز نکنید؛ موقع خرید مستقیم «سرمایه جدید» یا «لوپ نقد» را بزنید.</span>
       </div>
 
       {op === 'buy_market' && (
