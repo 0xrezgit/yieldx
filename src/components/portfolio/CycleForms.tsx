@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   Award,
   Check,
+  ChevronDown,
   Coins,
   Loader2,
   Plus,
@@ -35,11 +36,13 @@ import { chainFa } from '../../lib/portfolio/labels';
 import { newId } from '../../lib/portfolio/portfolio';
 import { lookupRewardPrice } from '../../lib/portfolio/price-lookup';
 import { MARKET_STATUS_FA } from '../../lib/portfolio/cycle-storage';
+import { PROTOCOLS } from '../../lib/registry/identity';
 import { formatDate, formatNumber } from '../../lib/utils/formatting';
 import { todayIso } from '../../lib/utils/jalali';
 import { LogoWithNetwork } from '../ui/asset-identity';
 import { DateField, NumberField, SelectField, TextField } from '../ui/field';
 import { Num } from '../ui/num';
+import { TokenLogo } from '../ui/token-logo';
 import {
   AssetPicker,
   ChainPicker,
@@ -48,7 +51,7 @@ import {
   LiveMarketPicker,
   ProtocolPicker,
 } from './CyclePickers';
-import { btn } from './parts';
+import { btn, Chip } from './parts';
 
 export type OperationKind =
   | 'buy_market'
@@ -82,14 +85,16 @@ const DEFAULT_OP_FOR_GROUP: Record<OpGroup, OperationKind> = {
   ledger: 'external_deposit',
 };
 
+const PLATFORM_IDS: ProtocolId[] = ['pendle', 'exponent', 'spectra'];
+
 const today = () => todayIso();
 const toIso = (d: string) =>
   Number.isFinite(new Date(d).getTime()) ? new Date(d).toISOString() : new Date().toISOString();
 
 function StepSection({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-sx-border/85 bg-sx-raised/25 p-4 flex flex-col gap-3.5">
-      <div className="flex items-center justify-between gap-2">
+    <section className="rounded-2xl border border-sx-border/80 bg-sx-raised/25 p-4 flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-sx-text flex items-center gap-2">
           <span className="grid place-items-center size-6 rounded-full bg-sx-accent/15 text-sx-accent text-xs num">
             {formatNumber(n, 0)}
@@ -121,6 +126,7 @@ export function CycleOperationForm({
   const [op, setOp] = useState<OperationKind>(initialOp);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [lookingPrice, setLookingPrice] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Common fields
   const [date, setDate] = useState(today());
@@ -132,7 +138,7 @@ export function CycleOperationForm({
   const [newProtocolName, setNewProtocolName] = useState<string>('Pendle');
   const [marketId, setMarketId] = useState<string>(state.markets[0]?.id ?? '');
   const [liveMarketId, setLiveMarketId] = useState<string>('');
-  const [liveProtocol, setLiveProtocol] = useState<string>('pendle');
+  const [liveProtocol, setLiveProtocol] = useState<ProtocolId>('pendle');
   const [liveMarketData, setLiveMarketData] = useState<MarketData | null>(null);
   const [fetchingMarket, setFetchingMarket] = useState(false);
   const [newMarketName, setNewMarketName] = useState('');
@@ -197,7 +203,7 @@ export function CycleOperationForm({
   const [pointsPlatform, setPointsPlatform] = useState('Pendle');
   const [pointsAmt, setPointsAmt] = useState(NaN);
 
-  // Fetch live YT/PT price from Pendle / DEX API whenever a live market is selected
+  // Fetch live YT/PT price from Pendle / Exponent / Spectra API whenever a live market is selected
   useEffect(() => {
     if (!liveMarketId || !liveProtocol) {
       setLiveMarketData(null);
@@ -205,7 +211,7 @@ export function CycleOperationForm({
     }
     const ctrl = new AbortController();
     setFetchingMarket(true);
-    fetchMarket(liveProtocol as ProtocolId, liveMarketId, 0, ctrl.signal)
+    fetchMarket(liveProtocol, liveMarketId, 0, ctrl.signal)
       .then(({ market }) => {
         if (ctrl.signal.aborted) return;
         setLiveMarketData(market);
@@ -277,6 +283,22 @@ export function CycleOperationForm({
       return { next: { ...prev, projects: [...prev.projects, p] }, pid: p.id };
     }
     return { next: prev, pid: projectId };
+  };
+
+  const handleSelectPlatform = (pid: ProtocolId) => {
+    setLiveProtocol(pid);
+    setNewProtocolId(pid);
+    setNewProtocolName(PROTOCOLS[pid].name);
+    const defaultChain = pid === 'exponent' ? 'Solana' : 'Ethereum';
+    setChain(defaultChain);
+    setPayChain(defaultChain);
+    if (marketId === '__new__' || !newMarketName) {
+      setLiveMarketId('');
+      setNewMarketName('');
+      setNewMarketIcon(null);
+      setLiveMarketData(null);
+      setUnitPriceUsd(NaN);
+    }
   };
 
   const submit = () => {
@@ -669,9 +691,11 @@ export function CycleOperationForm({
       ? (payAmount * payUsdRate) / liveTokenUsd
       : null;
 
+  const selectedProtoInfo = PROTOCOLS[liveProtocol] ?? PROTOCOLS.pendle;
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Kashi-style 4-card Quick Category Switcher (mirroring classic guided flow) */}
+      {/* Kashi 4-pillar Operation Category Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="tablist" aria-label="دسته عملیات">
         {(
           [
@@ -690,9 +714,9 @@ export function CycleOperationForm({
               setOp(DEFAULT_OP_FOR_GROUP[g.id]);
               setNotice(null);
             }}
-            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors ${
+            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
               activeGroup === g.id
-                ? 'border-sx-accent bg-sx-accent/12 text-sx-text'
+                ? 'border-sx-accent bg-sx-accent/14 text-sx-text shadow-sm'
                 : 'border-sx-border bg-sx-raised/35 text-sx-muted hover:text-sx-text hover:bg-sx-raised/70'
             }`}
           >
@@ -702,6 +726,7 @@ export function CycleOperationForm({
         ))}
       </div>
 
+      {/* Operation Type & Date */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <SelectField
           label="نوع عملیات"
@@ -715,95 +740,131 @@ export function CycleOperationForm({
         <DateField label="تاریخ عملیات" value={date} onChange={setDate} max={today()} />
       </div>
 
-      {op !== 'points' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <SelectField
-            label="چرخه سرمایه‌گذاری مرتبط"
-            value={cycleId}
-            onChange={setCycleId}
-            options={[
-              { value: '', label: 'بدون چرخه مشخص' },
-              ...state.cycles.map((c) => ({ value: c.id, label: c.name })),
-              { value: '__new__', label: '+ ایجاد چرخه جدید' },
-            ]}
-          />
-          {cycleId === '__new__' && (
-            <TextField
-              label="نام چرخه جدید"
-              value={newCycleName}
-              onChange={setNewCycleName}
-              placeholder="مثلاً چرخه فصل پاییز"
-            />
-          )}
-        </div>
-      )}
-
       {op === 'buy_market' && (
         <>
-          <StepSection n={1} title="انتخاب بازار و قیمت زنده" hint="استخراج خودکار قیمت از Pendle / DEX">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <LiveMarketPicker
-                label="بازار (جست‌وجو از Pendle / Exponent / Spectra)"
-                selectedMarketName={newMarketName || state.markets.find((m) => m.id === marketId)?.name || ''}
-                existingMarkets={state.markets}
-                onSelectExistingMarket={(m) => {
-                  setMarketId(m.id);
-                  setProjectId(m.projectId);
-                  setNewMarketName(m.name);
-                  setChain(m.chain);
-                  setPayChain(m.chain);
-                  setUnderlying(m.underlyingAsset);
-                  setAssetType(m.assetType);
-                  setNewMarketIcon(m.icon ?? null);
-                  setLiveProtocol(m.protocol || 'pendle');
-                  setLiveMarketId(m.liveMarketId || '');
-                }}
-                onSelectLiveMarket={(m) => {
-                  setMarketId('__new__');
-                  setNewMarketName(m.name);
-                  setNewMarketIcon(m.icon ?? null);
-                  setChain(m.chain);
-                  setPayChain(m.chain);
-                  setUnderlying(m.asset?.symbol || m.name);
-                  setTokenAddress(m.asset?.address ?? '');
-                  setMaturityDate(m.maturity.slice(0, 10));
-                  setLiveProtocol(m.protocol);
-                  setLiveMarketId(m.id);
-                  const protoName = protocols[m.protocol as ProtocolId]?.name ?? m.protocol;
-                  const existingProj = state.projects.find(
-                    (p) => p.protocol.toLowerCase() === m.protocol.toLowerCase() || p.name.toLowerCase() === protoName.toLowerCase(),
-                  );
-                  if (existingProj) setProjectId(existingProj.id);
-                  else {
-                    setProjectId('__new__');
-                    setNewProtocolId(m.protocol);
-                    setNewProtocolName(protoName);
-                    setNewProjectName(protoName);
-                  }
-                }}
-              />
-              <SelectField
-                label="نوع ابزار"
-                value={assetType}
-                onChange={setAssetType}
-                options={[
-                  { value: 'YT', label: 'YT (توکن بازده)' },
-                  { value: 'PT', label: 'PT (توکن اصل سرمایه)' },
-                  { value: 'LP', label: 'LP (تأمین نقدینگی)' },
-                ]}
-              />
+          {/* Step 1: 3-Platform Visual Selector + Live Market */}
+          <StepSection n={1} title="انتخاب پلتفرم و بازار" hint="قیمت زنده مستقیم از API پلتفرم">
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="انتخاب پلتفرم بازار">
+              {PLATFORM_IDS.map((pid) => {
+                const info = PROTOCOLS[pid];
+                const cfg = protocols[pid];
+                const selected = liveProtocol === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => handleSelectPlatform(pid)}
+                    className={`flex flex-col sm:flex-row items-center gap-2 sm:gap-2.5 rounded-xl border p-2.5 sm:px-3.5 sm:py-3 text-right transition-all ${
+                      selected
+                        ? 'border-sx-accent bg-sx-accent/12 shadow-sm ring-1 ring-sx-accent/30'
+                        : 'border-sx-border bg-sx-surface/70 hover:bg-sx-raised/70'
+                    }`}
+                  >
+                    <TokenLogo src={info.logo} name={info.name} size={28} />
+                    <div className="min-w-0 flex-1 text-center sm:text-right">
+                      <div className="text-xs sm:text-sm font-semibold text-sx-text truncate" dir="ltr">
+                        {info.name}
+                      </div>
+                      <div className="text-[11px] text-sx-muted truncate hidden sm:block">
+                        {cfg.chain === 'Solana' ? 'سولانا' : 'شبکه‌های EVM'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div className="sm:col-span-2">
+                <LiveMarketPicker
+                  label={`بازارهای ${selectedProtoInfo.nameFa} (${selectedProtoInfo.name})`}
+                  protocolFilter={liveProtocol}
+                  selectedMarketName={newMarketName || state.markets.find((m) => m.id === marketId)?.name || ''}
+                  existingMarkets={state.markets.filter(
+                    (m) => (m.protocol || 'pendle').toLowerCase() === liveProtocol,
+                  )}
+                  onSelectExistingMarket={(m) => {
+                    setMarketId(m.id);
+                    setProjectId(m.projectId);
+                    setNewMarketName(m.name);
+                    setChain(m.chain);
+                    setPayChain(m.chain);
+                    setUnderlying(m.underlyingAsset);
+                    setAssetType(m.assetType);
+                    setNewMarketIcon(m.icon ?? null);
+                    setLiveProtocol(((m.protocol || liveProtocol).toLowerCase() as ProtocolId));
+                    setLiveMarketId(m.liveMarketId || '');
+                  }}
+                  onSelectLiveMarket={(m) => {
+                    setMarketId('__new__');
+                    setNewMarketName(m.name);
+                    setNewMarketIcon(m.icon ?? null);
+                    setChain(m.chain);
+                    setPayChain(m.chain);
+                    setUnderlying(m.asset?.symbol || m.name);
+                    setTokenAddress(m.asset?.address ?? '');
+                    setMaturityDate(m.maturity.slice(0, 10));
+                    setLiveProtocol(m.protocol);
+                    setLiveMarketId(m.id);
+                    const protoName = protocols[m.protocol as ProtocolId]?.name ?? m.protocol;
+                    const existingProj = state.projects.find(
+                      (p) => p.protocol.toLowerCase() === m.protocol.toLowerCase() || p.name.toLowerCase() === protoName.toLowerCase(),
+                    );
+                    if (existingProj) setProjectId(existingProj.id);
+                    else {
+                      setProjectId('__new__');
+                      setNewProtocolId(m.protocol);
+                      setNewProtocolName(protoName);
+                      setNewProjectName(protoName);
+                    }
+                  }}
+                />
+              </div>
+
+              {/* Instrument Segmented Toggle (YT / PT / LP) */}
+              <div className="min-w-0">
+                <span className="text-xs text-sx-muted block mb-1.5">نوع ابزار</span>
+                <div className="grid grid-cols-3 h-11 rounded-lg border border-sx-border bg-sx-raised p-1 gap-1" role="radiogroup" aria-label="نوع ابزار">
+                  {(['YT', 'PT', 'LP'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="radio"
+                      aria-checked={assetType === t}
+                      onClick={() => setAssetType(t)}
+                      className={`rounded-md text-xs font-semibold transition-colors ${
+                        assetType === t
+                          ? 'bg-sx-accent text-black shadow-xs'
+                          : 'text-sx-muted hover:text-sx-text'
+                      }`}
+                      dir="ltr"
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Selected Market Identity & Live Quote Card */}
             {(newMarketName || liveMarketData) && (
-              <div className="rounded-xl border border-sx-accent/30 bg-sx-surface p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="rounded-xl border border-sx-accent/35 bg-sx-surface p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <LogoWithNetwork icon={newMarketIcon} name={newMarketName || 'Market'} chain={chain} size={32} />
-                  <div className="min-w-0">
-                    <div className="font-medium text-sm text-sx-text truncate" dir="ltr">
-                      {assetType} {newMarketName}
+                  <div className="min-w-0 flex flex-col gap-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Chip tone="accent">{assetType}</Chip>
+                      <span className="font-semibold text-sm text-sx-text truncate" dir="ltr">
+                        {newMarketName}
+                      </span>
                     </div>
-                    <div className="text-xs text-sx-muted">
-                      {chainFa(chain)} {maturityDate ? `· سررسید ${formatDate(maturityDate)}` : ''}
+                    <div className="flex items-center gap-1.5 text-xs text-sx-muted">
+                      <TokenLogo src={selectedProtoInfo.logo} name={selectedProtoInfo.name} size={14} />
+                      <span dir="ltr">{selectedProtoInfo.name}</span>
+                      <span>· {chainFa(chain)}</span>
+                      {maturityDate && <span>· سررسید {formatDate(maturityDate)}</span>}
                     </div>
                   </div>
                 </div>
@@ -823,50 +884,10 @@ export function CycleOperationForm({
                 </div>
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <SelectField
-                label="پروژه"
-                value={projectId}
-                onChange={setProjectId}
-                options={[
-                  ...state.projects.map((p) => ({ value: p.id, label: p.name })),
-                  { value: '__new__', label: '+ ایجاد پروژه جدید' },
-                ]}
-              />
-              <ChainPicker
-                label="شبکه بازار"
-                value={chain}
-                onChange={(c) => {
-                  setChain(c);
-                  setPayChain(c);
-                }}
-              />
-              <InvestmentGoalPicker value={investmentGoal} onChange={setInvestmentGoal} />
-            </div>
-
-            {(projectId === '__new__' || state.projects.length === 0) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <ProtocolPicker
-                  label="انتخاب پروتکل / پلتفرم"
-                  value={newProtocolId}
-                  onChange={(pid, pname) => {
-                    setNewProtocolId(pid);
-                    setNewProtocolName(pname);
-                    if (!newProjectName.trim()) setNewProjectName(pname);
-                  }}
-                />
-                <TextField
-                  label="نام دلخواه پروژه"
-                  value={newProjectName}
-                  onChange={setNewProjectName}
-                  placeholder="مثلاً Pendle"
-                />
-              </div>
-            )}
           </StepSection>
 
-          <StepSection n={2} title="مقدار خرید و منبع تأمین سرمایه" hint="سرمایه جدید یا پاداش‌های چرخه">
+          {/* Step 2: Quantity, Live Price & Capital Source */}
+          <StepSection n={2} title="حجم خرید و منبع تأمین سرمایه">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <NumberField
                 persian
@@ -880,7 +901,7 @@ export function CycleOperationForm({
                       className="text-sx-accent hover:underline"
                       onClick={() => setUnits(Number(estimatedUnitsFromPay.toFixed(4)))}
                     >
-                      تخمین بر اساس قیمت زنده: <Num>{formatNumber(estimatedUnitsFromPay, 4)}</Num> واحد
+                      تخمین با قیمت زنده: <Num>{formatNumber(estimatedUnitsFromPay, 4)}</Num> واحد
                     </button>
                   ) : undefined
                 }
@@ -1238,27 +1259,94 @@ export function CycleOperationForm({
         </StepSection>
       )}
 
+      {/* Collapsible Advanced Options (Cycle, Goal, Fees, Gas, TX, Note) */}
       {op !== 'points' && (
-        <StepSection n={op === 'buy_market' ? 3 : 2} title="کارمزدها و یادداشت">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <NumberField
-              persian
-              label="کارمزد معامله / بریج"
-              value={feeUsd}
-              onChange={(v) => setFeeUsd(Number.isFinite(v) ? v : 0)}
-              suffix="دلار"
-            />
-            <NumberField
-              persian
-              label="هزینه Gas"
-              value={gasUsd}
-              onChange={(v) => setGasUsd(Number.isFinite(v) ? v : 0)}
-              suffix="دلار"
-            />
-            <TextField label="هش تراکنش (اختیاری)" value={txHash} onChange={setTxHash} ltr placeholder="0x..." />
-            <TextField label="توضیحات" value={note} onChange={setNote} />
-          </div>
-        </StepSection>
+        <div className="rounded-xl border border-sx-border/75 bg-sx-raised/15">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((s) => !s)}
+            aria-expanded={showAdvanced}
+            className="w-full flex items-center justify-between px-4 py-3 text-xs font-medium text-sx-muted hover:text-sx-text transition-colors"
+          >
+            <span>کارمزد، چرخه سرمایه و جزئیات تکمیلی (اختیاری)</span>
+            <ChevronDown size={15} className={`transition-transform ${showAdvanced ? 'rotate-180' : ''}`} aria-hidden />
+          </button>
+          {showAdvanced && (
+            <div className="px-4 pb-4 pt-1 flex flex-col gap-3 border-t border-sx-border/60">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <SelectField
+                  label="چرخه سرمایه‌گذاری"
+                  value={cycleId}
+                  onChange={setCycleId}
+                  options={[
+                    { value: '', label: 'بدون چرخه مشخص' },
+                    ...state.cycles.map((c) => ({ value: c.id, label: c.name })),
+                    { value: '__new__', label: '+ ایجاد چرخه جدید' },
+                  ]}
+                />
+                {cycleId === '__new__' && (
+                  <TextField
+                    label="نام چرخه جدید"
+                    value={newCycleName}
+                    onChange={setNewCycleName}
+                    placeholder="مثلاً چرخه فصل پاییز"
+                  />
+                )}
+                {op === 'buy_market' && (
+                  <>
+                    <SelectField
+                      label="پروژه"
+                      value={projectId}
+                      onChange={setProjectId}
+                      options={[
+                        ...state.projects.map((p) => ({ value: p.id, label: p.name })),
+                        { value: '__new__', label: '+ ایجاد پروژه جدید' },
+                      ]}
+                    />
+                    <InvestmentGoalPicker value={investmentGoal} onChange={setInvestmentGoal} />
+                  </>
+                )}
+              </div>
+              {op === 'buy_market' && (projectId === '__new__' || state.projects.length === 0) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <ProtocolPicker
+                    label="انتخاب پروتکل / پلتفرم"
+                    value={newProtocolId}
+                    onChange={(pid, pname) => {
+                      setNewProtocolId(pid);
+                      setNewProtocolName(pname);
+                      if (!newProjectName.trim()) setNewProjectName(pname);
+                    }}
+                  />
+                  <TextField
+                    label="نام دلخواه پروژه"
+                    value={newProjectName}
+                    onChange={setNewProjectName}
+                    placeholder="مثلاً Pendle"
+                  />
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <NumberField
+                  persian
+                  label="کارمزد معامله / بریج"
+                  value={feeUsd}
+                  onChange={(v) => setFeeUsd(Number.isFinite(v) ? v : 0)}
+                  suffix="دلار"
+                />
+                <NumberField
+                  persian
+                  label="هزینه Gas"
+                  value={gasUsd}
+                  onChange={(v) => setGasUsd(Number.isFinite(v) ? v : 0)}
+                  suffix="دلار"
+                />
+                <TextField label="هش تراکنش (اختیاری)" value={txHash} onChange={setTxHash} ltr placeholder="0x..." />
+                <TextField label="توضیحات" value={note} onChange={setNote} />
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {notice && (
