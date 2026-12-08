@@ -2,11 +2,13 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, Download, Loader2, PieChart, Plus, RefreshCw, SlidersHorizontal, Upload, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, Download, Loader2, Pencil, PieChart, Plus, RefreshCw, SlidersHorizontal, Upload, Wallet, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import protocols from '../../config/protocols.json';
 import { usePortfolioView, type PositionView } from '../../hooks/usePortfolioView';
 import { allocation, concentration } from '../../lib/portfolio/portfolio';
+import { computeCyclePortfolioState } from '../../lib/portfolio/cycle-engine';
+import { projectLegacyPositionsIntoCycle } from '../../lib/portfolio/cycle-bridge';
 import { chainFa, KIND_LABEL, STATUS_FA } from '../../lib/portfolio/labels';
 import { fmtDays } from '../../lib/portfolio/analysis';
 import { formatAgo, formatDate, formatDateTime, formatNumber, formatPercent, formatToken } from '../../lib/utils/formatting';
@@ -16,9 +18,11 @@ import type { ProtocolId } from '../../types/protocol';
 import type { PositionStatus } from '../../lib/portfolio/valuation';
 import { Num } from '../ui/num';
 import { EarnSection } from './EarnSection';
+import { CycleOperationForm } from './CycleForms';
 import { CycleWorkspace } from './CycleWorkspace';
+import { EditPositionModal } from './EditPositionModal';
 import { MaturitySettlementModal } from './MaturitySettlementModal';
-import { AlertList, btn, Disclosure, MarketIdentity, NoWalletNote, Panel, Pnl, QualityBadge, ShareBars, SnapshotChart, StatusBadge, SxPage, Usd } from './parts';
+import { AlertList, btn, Chip, MarketIdentity, Panel, Pnl, QualityBadge, ShareBars, SnapshotChart, StatusBadge, SxPage, Usd } from './parts';
 
 interface Filters {
   protocol: ProtocolId | 'all';
@@ -84,7 +88,7 @@ function sortViews(views: PositionView[], key: SortKey, dir: 1 | -1): PositionVi
  * many positions stay comparable. On narrow screens the table scrolls sideways
  * while the position column stays pinned.
  */
-export function PositionTable({ views }: { views: PositionView[] }) {
+export function PositionTable({ views, onEdit }: { views: PositionView[]; onEdit?: (x: PositionView) => void }) {
   const router = useRouter();
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'value', dir: -1 });
   const rows = sortViews(views, sort.key, sort.dir);
@@ -105,7 +109,7 @@ export function PositionTable({ views }: { views: PositionView[] }) {
   };
   return (
     <>
-    <PositionCards rows={rows} />
+    <PositionCards rows={rows} onEdit={onEdit} />
     <div className="hidden md:block sx-card overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[56rem] text-sm">
@@ -118,25 +122,33 @@ export function PositionTable({ views }: { views: PositionView[] }) {
               <Th k="exit">خروج اکنون</Th>
               <Th k="days">تا سررسید</Th>
               <Th>داده</Th>
-              <th scope="col" className="w-8" aria-label="باز کردن" />
+              <th scope="col" className={onEdit ? 'w-28' : 'w-8'} aria-label="عملیات" />
             </tr>
           </thead>
           <tbody>
             {rows.map((x) => {
               const { p, v } = x;
+              const isCycle = p.id.startsWith('cycle-mkt-');
+              const missingUnits = v.status !== 'closed' && (!Number.isFinite(v.ledger.units) || v.ledger.units <= 0);
               const href = `/portfolio/${encodeURIComponent(p.id)}`;
               const warn = x.alerts.filter((a) => a.level === 'danger' || a.level === 'warning').length;
               return (
-                <tr key={p.id} onClick={() => router.push(href)} className="group border-b border-sx-border last:border-b-0 cursor-pointer hover:bg-sx-raised/50 transition-colors">
+                <tr key={p.id} onClick={() => (isCycle && onEdit ? onEdit(x) : router.push(href))} className="group border-b border-sx-border last:border-b-0 cursor-pointer hover:bg-sx-raised/50 transition-colors">
                   <td className="sticky right-0 z-10 bg-sx-surface group-hover:bg-sx-raised px-4 py-3.5 transition-colors">
-                    {/* The real link keeps rows reachable by keyboard and screen readers. */}
-                    <Link href={href} onClick={(e) => e.stopPropagation()} className="block py-1 min-h-11">
-                      <MarketIdentity p={p} size={32} />
-                    </Link>
+                    {isCycle && onEdit ? (
+                      <button type="button" onClick={(e) => { e.stopPropagation(); onEdit(x); }} className="block w-full text-right py-1 min-h-11">
+                        <MarketIdentity p={p} size={32} />
+                      </button>
+                    ) : (
+                      <Link href={href} onClick={(e) => e.stopPropagation()} className="block py-1 min-h-11">
+                        <MarketIdentity p={p} size={32} />
+                      </Link>
+                    )}
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="flex flex-col items-start gap-1">
                       <StatusBadge s={v.status} />
+                      {missingUnits && <Chip tone="warning">بدون مقدار توکن</Chip>}
                       {warn > 0 && (
                         <span className="inline-flex items-center gap-1 text-xs text-sx-orange">
                           <AlertTriangle size={11} /> <Num>{formatNumber(warn, 0)}</Num> هشدار
@@ -158,8 +170,23 @@ export function PositionTable({ views }: { views: PositionView[] }) {
                   </td>
                   <td className="px-4 py-3.5 whitespace-nowrap">{v.status === 'closed' ? <span className="text-sx-muted">بسته شده</span> : fmtDays(v.daysLeft)}</td>
                   <td className="px-4 py-3.5 whitespace-nowrap">{v.status === 'closed' ? <span className="text-sx-faint">—</span> : <QualityBadge q={v.tokenPrice.quality} />}</td>
-                  <td className="pl-4 py-3.5">
-                    <ChevronLeft size={16} className="text-sx-faint group-hover:text-sx-accent transition-colors" aria-hidden />
+                  <td className="pl-4 py-3.5 whitespace-nowrap">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {onEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit(x);
+                          }}
+                          className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
+                          aria-label={`ویرایش ${p.marketName}`}
+                        >
+                          <Pencil size={13} aria-hidden /> ویرایش
+                        </button>
+                      )}
+                      {!isCycle && <ChevronLeft size={16} className="text-sx-faint group-hover:text-sx-accent transition-colors" aria-hidden />}
+                    </div>
                   </td>
                 </tr>
               );
@@ -173,38 +200,83 @@ export function PositionTable({ views }: { views: PositionView[] }) {
 }
 
 /** Phones: one compact card per position — what it is, its value and result, how long is left. */
-function PositionCards({ rows }: { rows: PositionView[] }) {
+function PositionCards({ rows, onEdit }: { rows: PositionView[]; onEdit?: (x: PositionView) => void }) {
   return (
     <ul className="md:hidden flex flex-col gap-2">
-      {rows.map(({ p, v, alerts }) => {
+      {rows.map((x) => {
+        const { p, v, alerts } = x;
+        const isCycle = p.id.startsWith('cycle-mkt-');
+        const missingUnits = v.status !== 'closed' && (!Number.isFinite(v.ledger.units) || v.ledger.units <= 0);
         const warn = alerts.filter((a) => a.level === 'danger' || a.level === 'warning').length;
-        return (
-          <li key={p.id}>
-            <Link href={`/portfolio/${encodeURIComponent(p.id)}`} className="sx-card p-4 flex flex-col gap-3 hover:bg-sx-raised/50 transition-colors">
-              <div className="flex items-start justify-between gap-3">
-                <MarketIdentity p={p} size={32} />
+        const content = (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <MarketIdentity p={p} size={32} />
+              <div className="flex flex-col items-end gap-1">
                 <StatusBadge s={v.status} />
+                {missingUnits && <Chip tone="warning">بدون مقدار توکن</Chip>}
               </div>
-              <div className="grid grid-cols-3 gap-2 text-sm">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-xs text-sx-faint">ارزش</span>
-                  <Usd x={v.netValueUsd} />
-                </div>
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-xs text-sx-faint">سود و زیان</span>
-                  <Pnl usd={v.pnlUsd} pct={v.pnlPct} size="sm" word={false} />
-                </div>
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="text-xs text-sx-faint">مانده</span>
-                  <span>{v.status === 'closed' ? '—' : fmtDays(v.daysLeft)}</span>
-                </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-sm">
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-xs text-sx-faint">ارزش</span>
+                <Usd x={v.netValueUsd} />
               </div>
-              {warn > 0 && (
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-xs text-sx-faint">سود و زیان</span>
+                <Pnl usd={v.pnlUsd} pct={v.pnlPct} size="sm" word={false} />
+              </div>
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <span className="text-xs text-sx-faint">مانده</span>
+                <span>{v.status === 'closed' ? '—' : fmtDays(v.daysLeft)}</span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-sx-border/60 pt-2.5">
+              {warn > 0 ? (
                 <span className="inline-flex items-center gap-1 text-xs text-sx-orange">
                   <AlertTriangle size={11} aria-hidden /> <Num>{formatNumber(warn, 0)}</Num> هشدار
                 </span>
+              ) : (
+                <span />
               )}
-            </Link>
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onEdit(x);
+                  }}
+                  className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
+                >
+                  <Pencil size={13} aria-hidden /> ویرایش
+                </button>
+              )}
+            </div>
+          </>
+        );
+        return (
+          <li key={p.id}>
+            {isCycle && onEdit ? (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => onEdit(x)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onEdit(x);
+                  }
+                }}
+                className="sx-card p-4 flex flex-col gap-3 hover:bg-sx-raised/50 active:scale-[0.99] transition cursor-pointer"
+              >
+                {content}
+              </div>
+            ) : (
+              <Link href={`/portfolio/${encodeURIComponent(p.id)}`} className="sx-card p-4 flex flex-col gap-3 hover:bg-sx-raised/50 active:scale-[0.99] transition">
+                {content}
+              </Link>
+            )}
           </li>
         );
       })}
@@ -305,7 +377,7 @@ export function MaturedSection({ views, onSettle }: { views: PositionView[]; onS
       {/* Desktop */}
       <div className="hidden md:block sx-card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[54rem] text-sm">
+          <table className="w-full min-w-[58rem] text-sm">
             <caption className="sr-only">خلاصه‌ی پوزیشن‌های سررسیدشده</caption>
             <thead>
               <tr className="text-xs text-sx-muted border-b border-sx-border bg-sx-raised/40">
@@ -406,7 +478,18 @@ export default function Portfolio() {
   const [message, setMessage] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
+  const [editingView, setEditingView] = useState<PositionView | null>(null);
+  const [showOpModal, setShowOpModal] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const mergedCycleState = useMemo(
+    () => projectLegacyPositionsIntoCycle(positions ?? [], cycleData),
+    [positions, cycleData],
+  );
+  const computedCycle = useMemo(
+    () => computeCyclePortfolioState(mergedCycleState, {}),
+    [mergedCycleState],
+  );
 
   const options = useMemo(() => {
     const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort();
@@ -496,15 +579,15 @@ export default function Portfolio() {
 
   return (
     <SxPage>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-1.5">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center justify-between sm:flex-col sm:items-start gap-1.5">
           <h1 className="page-title">پرتفوی من</h1>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sx-border bg-sx-surface/80 px-2.5 py-0.5 text-xs text-sx-muted w-fit">
             {refreshing ? <Loader2 size={12} className="animate-spin text-sx-accent" aria-hidden /> : <span className={`size-1.5 rounded-full ${updatedAt ? 'bg-sx-green' : 'bg-sx-faint'}`} aria-hidden />}
             {updatedAt ? <>به‌روز {formatAgo(updatedAt)}</> : views.length ? 'در حال دریافت قیمت‌ها' : 'بدون پوزیشن'}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
           <div className="inline-flex items-center gap-0.5 rounded-xl border border-sx-border bg-sx-surface/75 p-0.5">
             <button type="button" onClick={refresh} disabled={refreshing} className={`${btn.ghost} !min-h-9 !px-2.5`} aria-label="تازه‌سازی" title="تازه‌سازی قیمت‌ها">
               <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} aria-hidden />
@@ -517,23 +600,22 @@ export default function Portfolio() {
             </button>
           </div>
           {fileInput}
-          <Link href="/portfolio/new" className={btn.primary}>
-            <Plus size={16} aria-hidden /> ثبت پوزیشن
-          </Link>
+          <button type="button" onClick={() => setShowOpModal(true)} className={`${btn.primary} flex-1 sm:flex-initial`}>
+            <Plus size={16} aria-hidden /> ثبت عملیات
+          </button>
         </div>
         {message && <p className="w-full text-sm text-sx-blue" role="status">{message}</p>}
       </header>
 
       {views.length === 0 ? (
-        <section className="sx-hero px-6 py-14 flex flex-col items-center gap-4 text-center">
+        <section className="sx-hero px-6 py-12 flex flex-col items-center gap-4 text-center">
           <span className="grid place-items-center size-14 rounded-full bg-sx-accent/15 text-sx-accent">
             <Wallet size={26} aria-hidden />
           </span>
           <h2 className="text-xl font-semibold">هنوز پوزیشنی ثبت نشده</h2>
-          <p className="text-sm text-sx-muted max-w-sm leading-7">خریدتان را ثبت کنید تا ارزش و سودش را ببینید.</p>
-          <Link href="/portfolio/new" className={btn.primary}>
-            <Plus size={16} aria-hidden /> ثبت پوزیشن
-          </Link>
+          <button type="button" onClick={() => setShowOpModal(true)} className={btn.primary}>
+            <Plus size={16} aria-hidden /> ثبت عملیات
+          </button>
         </section>
       ) : (
         <>
@@ -573,10 +655,10 @@ export default function Portfolio() {
             </div>
             {airdropTotals.programs > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-sx-border pt-4">
-                <Figure label="ایردراپ" hint={airdropTotals.unknown ? `${formatNumber(airdropTotals.unknown, 0)} برنامه بدون قیمت، حساب نشده` : 'فروخته‌شده + باقی‌مانده به قیمت روز'}>
+                <Figure label="ایردراپ" hint={airdropTotals.unknown ? `${formatNumber(airdropTotals.unknown, 0)} بدون قیمت` : undefined}>
                   <Pnl usd={airdropTotals.usd} size="sm" word={false} />
                 </Figure>
-                <Figure label="کل با ایردراپ" hint={totals.unpriced ? `${formatNumber(totals.unpriced, 0)} پوزیشن بدون قیمت در این جمع نیست` : undefined}>
+                <Figure label="کل با ایردراپ">
                   <Pnl usd={totals.pnlUsd + airdropTotals.usd} size="sm" />
                 </Figure>
               </div>
@@ -622,7 +704,7 @@ export default function Portfolio() {
                 <Select label="وضعیت" value={f.status} onChange={(status) => setF({ ...f, status })} options={[{ value: 'all', label: 'همه' }, ...(['open', 'matured', 'closed'] as const).map((s) => ({ value: s, label: STATUS_FA[s] }))]} />
               </div>
             )}
-            {shown.length ? <PositionTable views={shown} /> : <p className="sx-card text-sm text-sx-muted text-center py-10">پوزیشنی با این فیلترها نیست.</p>}
+            {shown.length ? <PositionTable views={shown} onEdit={setEditingView} /> : <p className="sx-card text-sm text-sx-muted text-center py-10">پوزیشنی با این فیلترها نیست.</p>}
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
@@ -664,6 +746,50 @@ export default function Portfolio() {
         onSavePosition={save}
       />
 
+      {showOpModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ثبت عملیات"
+          onClick={() => setShowOpModal(false)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-sx-border bg-sx-surface p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 sx-pop flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto h-1 w-10 rounded-full bg-sx-border-strong sm:hidden shrink-0" aria-hidden />
+            <header className="flex items-center justify-between gap-3 border-b border-sx-border pb-3">
+              <h2 className="text-base font-semibold text-sx-text">ثبت عملیات</h2>
+              <div className="flex items-center gap-2">
+                <Link href="/portfolio/new" className={`${btn.ghost} !min-h-9 !text-xs`} onClick={() => setShowOpModal(false)}>
+                  فرم پیشرفته PT Loop
+                </Link>
+                <button type="button" onClick={() => setShowOpModal(false)} className={btn.ghost} aria-label="بستن">
+                  <X size={18} />
+                </button>
+              </div>
+            </header>
+            <CycleOperationForm
+              state={mergedCycleState}
+              heldAssets={computedCycle.heldAssets}
+              onSaveState={saveCycleData}
+              onDone={() => setShowOpModal(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {editingView && (
+        <EditPositionModal
+          view={editingView}
+          cycleData={mergedCycleState}
+          onSavePosition={save}
+          onSaveCycleData={saveCycleData}
+          onClose={() => setEditingView(null)}
+        />
+      )}
+
       {settlingView && (
         <MaturitySettlementModal
           view={settlingView}
@@ -675,8 +801,8 @@ export default function Portfolio() {
 
       <EarnSection earn={earn} saveEarn={saveEarn} removeEarn={removeEarn} />
 
-      <footer className="border-t border-sx-border pt-4">
-        <NoWalletNote />
+      <footer className="border-t border-sx-border pt-4 text-xs text-sx-faint">
+        داده‌ها در همین مرورگر ذخیره می‌شوند؛ پشتیبان بگیرید.
       </footer>
     </SxPage>
   );
