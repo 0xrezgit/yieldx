@@ -144,6 +144,7 @@ export function projectLegacyPositionsIntoCycle(
   );
 
   for (const p of positions) {
+    if (p.id.startsWith('cycle-mkt-')) continue;
     const protoLabel = protocols[p.protocol as ProtocolId]?.name ?? p.protocol;
     const projectLabel = p.platform ? `${protoLabel} · ${p.platform}` : protoLabel;
 

@@ -500,7 +500,7 @@ export function MaturedSection({ views, onSettle }: { views: PositionView[]; onS
 }
 
 export default function Portfolio() {
-  const { positions, views, totals, airdropTotals, history, save, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
+  const { positions, views, totals, airdropTotals, history, save, remove, refresh, refreshing, updatedAt, exportFile, importFile, earn, saveEarn, removeEarn, cycleData, saveCycleData } = usePortfolioView();
   const [f, setF] = useState<Filters>(ALL);
   const [message, setMessage] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
@@ -796,6 +796,7 @@ export default function Portfolio() {
         positions={positions ?? []}
         views={views}
         onSavePosition={save}
+        onRemovePosition={remove}
       />
 
       {showOpModal && (
@@ -837,6 +838,7 @@ export default function Portfolio() {
           view={editingView}
           cycleData={mergedCycleState}
           onSavePosition={save}
+          onRemovePosition={remove}
           onSaveCycleData={saveCycleData}
           onClose={() => setEditingView(null)}
         />

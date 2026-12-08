@@ -560,7 +560,8 @@ export function LiveMarketPicker({
                       <span className="font-medium text-sx-text text-sm truncate" dir="ltr">{m.name}</span>
                       {m.expired && <span className="text-[11px] text-sx-orange">سررسیدشده</span>}
                     </div>
-                    <span className="text-xs text-sx-muted">
+                    <span className="text-xs text-sx-muted inline-flex items-center gap-1.5">
+                      <TokenLogo src={protocolLogo(m.protocol)} name={protocols[m.protocol]?.name ?? m.protocol} size={14} />
                       <span dir="ltr">{protocols[m.protocol]?.name ?? m.protocol}</span> · {chainFa(m.chain)} · سررسید {formatDate(m.maturity)}
                     </span>
                   </div>

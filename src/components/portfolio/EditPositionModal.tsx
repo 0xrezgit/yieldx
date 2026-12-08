@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import type { CapitalCycleState, CycleMarket, InvestmentGoal } from '../../types/cycle';
 import type { Position } from '../../types/position';
 import type { ProtocolId } from '../../types/protocol';
 import type { PositionView } from '../../hooks/usePortfolioView';
-import { fetchMarket } from '../../lib/data/market-data';
+import { fetchMarket, fetchMarketsShared } from '../../lib/data/market-data';
 import { newId } from '../../lib/portfolio/portfolio';
 import { formatDollar, priceDigits } from '../../lib/portfolio/format';
 import { todayIso } from '../../lib/utils/jalali';
@@ -20,6 +20,7 @@ interface Props {
   market?: CycleMarket | null;
   cycleData: CapitalCycleState;
   onSavePosition?: (p: Position) => void;
+  onRemovePosition?: (id: string) => void;
   onSaveCycleData: (updater: (prev: CapitalCycleState) => CapitalCycleState) => void;
   onClose: () => void;
 }
@@ -42,6 +43,7 @@ export function EditPositionModal({
   market,
   cycleData,
   onSavePosition,
+  onRemovePosition,
   onSaveCycleData,
   onClose,
 }: Props) {
@@ -95,6 +97,7 @@ export function EditPositionModal({
   // Live Pendle / DEX price lookup
   const [livePriceUsd, setLivePriceUsd] = useState<number | null>(null);
   const [fetchingLive, setFetchingLive] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const projectProto = resolvedMarket
     ? cycleData.projects.find((pr) => pr.id === resolvedMarket.projectId)?.protocol
@@ -104,14 +107,47 @@ export function EditPositionModal({
   const kindUpper = (resolvedMarket?.assetType || (view?.p.kind === 'pt' ? 'PT' : 'YT')).toUpperCase();
 
   const loadLivePrice = async () => {
-    if (!liveId || !KNOWN_PROTOCOLS.has(liveProto)) return;
+    if (!KNOWN_PROTOCOLS.has(liveProto)) return;
     setFetchingLive(true);
     try {
-      const { market: m } = await fetchMarket(liveProto as ProtocolId, liveId, 0);
-      const tokenPx = kindUpper === 'PT' ? m.ptPrice : m.ytPrice;
-      const assetUsd = m.underlyingPrice ?? 1;
-      if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
-        setLivePriceUsd(tokenPx * assetUsd);
+      let mData;
+      if (liveId) {
+        try {
+          mData = (await fetchMarket(liveProto as ProtocolId, liveId, 0)).market;
+        } catch {
+          // fallback below
+        }
+      }
+      if (!mData) {
+        const { markets } = await fetchMarketsShared(liveProto as ProtocolId);
+        const nameLower = (resolvedMarket?.name ?? view?.p.marketName ?? '').trim().toLowerCase();
+        const symLower = (resolvedMarket?.underlyingAsset ?? view?.p.assetSymbol ?? '').trim().toLowerCase();
+        const chLower = (resolvedMarket?.chain ?? view?.p.chain ?? '').trim().toLowerCase();
+        const matMs = new Date(resolvedMarket?.maturityDate ?? view?.p.maturity ?? '').getTime();
+        const candidates = markets.filter((mk) => {
+          const nHit = (nameLower && mk.name.trim().toLowerCase() === nameLower) || (symLower && (mk.asset?.symbol ?? '').trim().toLowerCase() === symLower);
+          const cHit = !chLower || mk.chain.trim().toLowerCase() === chLower;
+          return nHit && cHit;
+        });
+        if (candidates.length > 0) {
+          const best = Number.isFinite(matMs) && candidates.length > 1
+            ? candidates.reduce((a, b) => (Math.abs(new Date(b.maturity).getTime() - matMs) < Math.abs(new Date(a.maturity).getTime() - matMs) ? b : a))
+            : candidates[0];
+          mData = (await fetchMarket(liveProto as ProtocolId, best.id, 0)).market;
+          if (resolvedMarket && !resolvedMarket.liveMarketId) {
+            onSaveCycleData((prev) => ({
+              ...prev,
+              markets: prev.markets.map((mk) => (mk.id === resolvedMarket.id ? { ...mk, liveMarketId: best.id, protocol: liveProto } : mk)),
+            }));
+          }
+        }
+      }
+      if (mData) {
+        const tokenPx = kindUpper === 'PT' ? mData.ptPrice : mData.ytPrice;
+        const assetUsd = mData.underlyingPrice ?? 1;
+        if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
+          setLivePriceUsd(tokenPx * assetUsd);
+        }
       }
     } catch {
       // Keep manual fallback if live API fails
@@ -363,13 +399,49 @@ export function EditPositionModal({
           <TextField label="یادداشت" value={note} onChange={setNote} />
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-sx-border pt-3">
-          <button type="button" onClick={onClose} className={btn.ghost}>
-            انصراف
-          </button>
-          <button type="button" onClick={handleSave} className={btn.primary}>
-            <Check size={16} aria-hidden /> ذخیره تغییرات
-          </button>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-sx-border pt-3">
+          <div>
+            {(resolvedMarket || (view && !isCycleProjected && onRemovePosition)) && (
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (view && !isCycleProjected && onRemovePosition) {
+                        onRemovePosition(view.p.id);
+                      }
+                      if (resolvedMarket) {
+                        onSaveCycleData((prev) => ({
+                          ...prev,
+                          markets: prev.markets.filter((m) => m.id !== resolvedMarket.id),
+                          events: prev.events.filter((ev) => ev.marketId !== resolvedMarket.id),
+                        }));
+                      }
+                      onClose();
+                    }}
+                    className={btn.danger}
+                  >
+                    <Trash2 size={14} aria-hidden /> تایید حذف
+                  </button>
+                  <button type="button" onClick={() => setConfirmDelete(false)} className={`${btn.ghost} !text-xs`}>
+                    لغو
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmDelete(true)} className={`${btn.ghost} text-sx-red hover:text-sx-red`}>
+                  <Trash2 size={14} aria-hidden /> حذف پوزیشن
+                </button>
+              )
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className={btn.ghost}>
+              انصراف
+            </button>
+            <button type="button" onClick={handleSave} className={btn.primary}>
+              <Check size={16} aria-hidden /> ذخیره تغییرات
+            </button>
+          </div>
         </footer>
       </div>
     </div>

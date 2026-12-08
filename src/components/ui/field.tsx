@@ -219,7 +219,7 @@ function JalaliInput({ id, value, onChange, onBad, invalid }: { id?: string; val
   const box = `${controlBase}${border(invalid ? 'x' : undefined)} num text-center px-2`;
 
   return (
-    <div role="group" aria-label="تاریخ شمسی" className="grid grid-cols-[4.5rem_minmax(0,1fr)_5.5rem] gap-2">
+    <div role="group" aria-label="تاریخ شمسی" className="grid grid-cols-[3.5rem_minmax(0,1fr)_4.5rem] sm:grid-cols-[4.5rem_minmax(0,1fr)_5.5rem] gap-1.5 sm:gap-2">
       <input id={id} aria-label="روز" inputMode="numeric" autoComplete="off" placeholder="روز" className={box} value={faDigits(parts.d)} aria-invalid={!!invalid} onChange={(e) => set({ d: digitsOnly(e.target.value, 2) })} />
       <div className="relative min-w-0">
         <select aria-label="ماه" className={`${controlBase}${border(invalid ? 'x' : undefined)} appearance-none pl-8`} value={parts.m} aria-invalid={!!invalid} onChange={(e) => set({ m: e.target.value })}>
@@ -299,7 +299,7 @@ function JalaliCalendarPopover({
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
-      className="absolute z-50 left-0 mt-1.5 w-72 rounded-2xl border border-sx-border bg-sx-surface p-3 sx-pop flex flex-col gap-2.5"
+      className="absolute z-50 left-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-sx-border bg-sx-surface p-3 sx-pop flex flex-col gap-2.5"
     >
       <div className="flex items-center justify-between gap-2">
         <button
