@@ -109,7 +109,7 @@ export function NumberField({ label, value, onChange, suffix, help, hint, error,
           autoComplete="off"
           spellCheck={false}
           placeholder={placeholder}
-          className={`${controlBase}${border(visibleError, warning)} num text-left${suffix ? (suffix.length > 2 ? ' pr-14' : ' pr-10') : ''}`}
+          className={`${controlBase}${border(visibleError, warning)} num text-left${suffix ? (suffix.length > 4 ? ' pr-20' : suffix.length > 2 ? ' pr-16' : ' pr-11') : ''}`}
           value={draft}
           aria-invalid={!!visibleError}
           aria-describedby={visibleError || warning ? `${id}-msg` : undefined}
@@ -216,13 +216,13 @@ function JalaliInput({ id, value, onChange, onBad, invalid }: { id?: string; val
     else if (isEmpty(p)) onChange('');
     onBad?.(!!(p.d && p.m && p.y.length === 4 && !iso));
   };
-  const box = `${controlBase}${border(invalid ? 'x' : undefined)} num text-center px-2`;
+  const box = `${controlBase}${border(invalid ? 'x' : undefined)} num text-center px-1.5 sm:px-2`;
 
   return (
-    <div role="group" aria-label="تاریخ شمسی" className="grid grid-cols-[3.5rem_minmax(0,1fr)_4.5rem] sm:grid-cols-[4.5rem_minmax(0,1fr)_5.5rem] gap-1.5 sm:gap-2">
+    <div role="group" aria-label="تاریخ شمسی" className="grid grid-cols-[2.85rem_minmax(0,1fr)_3.75rem] sm:grid-cols-[4rem_minmax(0,1fr)_5rem] gap-1 sm:gap-2 min-w-0">
       <input id={id} aria-label="روز" inputMode="numeric" autoComplete="off" placeholder="روز" className={box} value={faDigits(parts.d)} aria-invalid={!!invalid} onChange={(e) => set({ d: digitsOnly(e.target.value, 2) })} />
       <div className="relative min-w-0">
-        <select aria-label="ماه" className={`${controlBase}${border(invalid ? 'x' : undefined)} appearance-none pl-8`} value={parts.m} aria-invalid={!!invalid} onChange={(e) => set({ m: e.target.value })}>
+        <select aria-label="ماه" className={`${controlBase}${border(invalid ? 'x' : undefined)} appearance-none pl-6 sm:pl-8 px-2 text-sm sm:text-base`} value={parts.m} aria-invalid={!!invalid} onChange={(e) => set({ m: e.target.value })}>
           <option value="">ماه</option>
           {JALALI_MONTHS.map((name, i) => (
             <option key={name} value={String(i + 1)}>
@@ -230,7 +230,7 @@ function JalaliInput({ id, value, onChange, onBad, invalid }: { id?: string; val
             </option>
           ))}
         </select>
-        <ChevronDown size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden />
+        <ChevronDown size={14} className="absolute left-1.5 sm:left-2 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden />
       </div>
       <input aria-label="سال" inputMode="numeric" autoComplete="off" placeholder="سال" className={box} value={faDigits(parts.y)} aria-invalid={!!invalid} onChange={(e) => set({ y: digitsOnly(e.target.value, 4) })} />
     </div>

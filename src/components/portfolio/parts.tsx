@@ -72,11 +72,11 @@ export function Pnl({ usd: x, pct, size = 'md', word = true }: { usd: number; pc
   const cls = up ? 'text-sx-green' : down ? 'text-sx-red' : 'text-sx-muted';
   const text = size === 'lg' ? 'text-xl' : size === 'sm' ? 'text-sm' : 'text-base';
   return (
-    <span className={`inline-flex items-center gap-1.5 font-normal ${cls} ${text}`}>
-      <Icon size={size === 'lg' ? 18 : 14} aria-hidden />
+    <span className={`inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-normal min-w-0 max-w-full ${cls} ${text}`}>
+      <Icon size={size === 'lg' ? 18 : 14} className="shrink-0" aria-hidden />
       {word && <span className="text-xs">{up ? 'سود' : down ? 'زیان' : 'سربه‌سر'}</span>}
       <Usd x={x} />
-      {pct !== undefined && pct !== null && Number.isFinite(pct) && <Num className="text-xs opacity-90">({formatPercent(pct, 2, true)})</Num>}
+      {pct !== undefined && pct !== null && Number.isFinite(pct) && <Num className="text-xs opacity-90 whitespace-nowrap">({formatPercent(pct, 2, true)})</Num>}
     </span>
   );
 }
@@ -115,7 +115,7 @@ export function Stat({ label, children, q, hint, className = '' }: { label: stri
 
 export function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 4 }) {
   const c = cols === 4 ? 'lg:grid-cols-4' : cols === 3 ? 'lg:grid-cols-3' : '';
-  return <div className={`grid grid-cols-2 ${c} gap-x-6 gap-y-5`}>{children}</div>;
+  return <div className={`grid grid-cols-2 ${c} gap-x-3 sm:gap-x-6 gap-y-4 sm:gap-y-5`}>{children}</div>;
 }
 
 /** Section surface. */
@@ -145,9 +145,9 @@ export function Disclosure({ title, icon, badge, defaultOpen = false, children }
   return (
     <details open={defaultOpen} className="group sx-card min-w-0">
       <summary className="flex items-center justify-between gap-3 px-4 md:px-6 py-3.5 min-h-13 rounded-2xl hover:bg-raised/50 transition-colors">
-        <span className="text-[15px] font-medium text-sx-text flex items-center gap-2 min-w-0">
+        <span className="text-[15px] font-medium text-sx-text flex flex-wrap items-center gap-2 min-w-0">
           {icon && <span className="shrink-0 text-sx-accent">{icon}</span>}
-          <span className="truncate">{title}</span>
+          <span className="leading-snug">{title}</span>
           {badge}
         </span>
         <ChevronDown size={18} className="text-sx-muted transition-transform group-open:rotate-180 shrink-0" />
@@ -316,5 +316,5 @@ export function ShareBars({ slices, name }: { slices: { key: string; share: numb
 
 /** Page wrapper for the section: scoped theme, generous spacing. */
 export function SxPage({ children, narrow = false }: { children: ReactNode; narrow?: boolean }) {
-  return <main className={`sx w-full min-w-0 ${narrow ? 'max-w-3xl' : 'max-w-matrix'} mx-auto px-[var(--space-page-x)] py-6 flex flex-col gap-6 text-sx-text`}>{children}</main>;
+  return <main className={`sx w-full min-w-0 overflow-x-hidden ${narrow ? 'max-w-3xl' : 'max-w-matrix'} mx-auto px-[var(--space-page-x)] py-5 sm:py-6 flex flex-col gap-5 sm:gap-6 text-sx-text`}>{children}</main>;
 }
