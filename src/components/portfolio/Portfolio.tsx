@@ -507,6 +507,7 @@ export default function Portfolio() {
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const [editingView, setEditingView] = useState<PositionView | null>(null);
   const [showOpModal, setShowOpModal] = useState(false);
+  const [opInitialKind, setOpInitialKind] = useState<'buy_market' | 'points'>('buy_market');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const mergedCycleState = useMemo(
@@ -673,29 +674,59 @@ export default function Portfolio() {
           <section className="spotlight p-5 md:p-7 flex flex-col gap-5" aria-label="خلاصه">
             <div className="flex flex-wrap items-end justify-between gap-5">
               <div className="flex flex-col gap-1.5">
-                <span className="text-xs text-sx-muted">ارزش خالص</span>
+                <span className="text-xs text-sx-muted">ارزش خالص فعلی</span>
                 <span className="hero-num">
                   <Usd x={totals.netValueUsd} />
                 </span>
                 {totals.unpriced > 0 && <span className="text-xs text-sx-orange">{formatNumber(totals.unpriced, 0)} پوزیشن بدون قیمت</span>}
               </div>
               <div className="flex flex-col items-start gap-1">
-                <span className="text-xs text-sx-muted">سود و زیان</span>
+                <span className="text-xs text-sx-muted">سود و زیان خالص کل</span>
                 <Pnl usd={totals.pnlUsd} pct={totals.pnlPct} size="lg" />
+                <span className="text-[11px] text-sx-faint">ارزش فعلی + پاداش‌های دریافتی − اصل سرمایه ورودی و کارمزد</span>
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-sx-border pt-5">
-              <Figure label="سرمایه">
-                <Usd x={totals.investedUsd} />
-              </Figure>
+              {(() => {
+                const reinvestedUsd = computedCycle.activeEvents.reduce((s, e) => {
+                  if (e.type === 'reinvest_market') return s + (e.usdValueAtTime ?? 0);
+                  const lotAmt = (e.sourceAllocations ?? [])
+                    .filter((a) => a.sourceType === 'lot')
+                    .reduce((acc, a) => acc + (a.usdValueAtUse ?? 0), 0);
+                  return s + lotAmt;
+                }, 0);
+                const externalCapital =
+                  computedCycle.activeEvents.length > 0 && computedCycle.summary.totalNewCapitalUsd > 0
+                    ? computedCycle.summary.totalNewCapitalUsd
+                    : totals.investedUsd;
+                const reinvestedHint =
+                  reinvestedUsd > 0.01 ? (
+                    <>چرخش مجدد از پاداش: <Usd x={reinvestedUsd} /></>
+                  ) : (
+                    'سرمایه خارج از پرتفوی'
+                  );
+                const recoveryPct =
+                  externalCapital > 0 && totals.incomeUsd > 0 ? (totals.incomeUsd / externalCapital) * 100 : null;
+                const incomeHint =
+                  recoveryPct !== null ? (
+                    <>معادل <Num>{formatPercent(recoveryPct, 0)}</Num> از اصل سرمایه</> 
+                  ) : undefined;
+                return (
+                  <>
+                    <Figure label="اصل سرمایه ورودی" hint={reinvestedHint}>
+                      <Usd x={externalCapital} />
+                    </Figure>
+                    <Figure label="پاداش و درآمد Claim شده" hint={incomeHint}>
+                      <Usd x={totals.incomeUsd} />
+                    </Figure>
+                  </>
+                );
+              })()}
               <Figure label="تحقق‌یافته">
                 <Pnl usd={totals.realizedUsd} size="sm" word={false} />
               </Figure>
               <Figure label="تحقق‌نیافته">
                 <Pnl usd={totals.unrealizedUsd} size="sm" word={false} />
-              </Figure>
-              <Figure label="درآمد">
-                <Usd x={totals.incomeUsd} />
               </Figure>
               <Figure label="کارمزد و بهره">
                 <Usd x={totals.feesUsd} />
@@ -797,6 +828,10 @@ export default function Portfolio() {
         views={views}
         onSavePosition={save}
         onRemovePosition={remove}
+        onOpenOperations={(kind) => {
+          setOpInitialKind(kind === 'points' ? 'points' : 'buy_market');
+          setShowOpModal(true);
+        }}
       />
 
       {showOpModal && (
@@ -814,19 +849,15 @@ export default function Portfolio() {
             <div className="mx-auto h-1 w-10 rounded-full bg-sx-border-strong sm:hidden shrink-0" aria-hidden />
             <header className="flex items-center justify-between gap-3 border-b border-sx-border pb-3">
               <h2 className="text-base font-semibold text-sx-text">ثبت عملیات</h2>
-              <div className="flex items-center gap-2">
-                <Link href="/portfolio/new" className={`${btn.ghost} !min-h-9 !text-xs`} onClick={() => setShowOpModal(false)}>
-                  فرم پیشرفته PT Loop
-                </Link>
-                <button type="button" onClick={() => setShowOpModal(false)} className={btn.ghost} aria-label="بستن">
-                  <X size={18} />
-                </button>
-              </div>
+              <button type="button" onClick={() => setShowOpModal(false)} className={btn.ghost} aria-label="بستن">
+                <X size={18} />
+              </button>
             </header>
             <CycleOperationForm
               state={mergedCycleState}
               heldAssets={computedCycle.heldAssets}
               onSaveState={saveCycleData}
+              initialOp={opInitialKind}
               onDone={() => setShowOpModal(false)}
             />
           </div>

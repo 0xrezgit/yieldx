@@ -252,12 +252,19 @@ export function valuePosition(p: Position, q: MarketQuote | null, now = Date.now
   const proceedsUsd = markValueUsd * (1 - costPct / 100) - networkUsd + unclaimed - debtUsd.value;
   const exitQuality: Quality = !Number.isFinite(proceedsUsd) ? 'missing' : redeemAtMaturity ? tokenPrice.quality === 'manual' ? 'manual' : 'rule' : 'estimate';
 
-  // P&L.
+  const status: PositionStatus =
+    (L.units <= EPS || (matured && isSettledMaturity)) && L.debtUnits <= EPS && (L.hasExit || isSettledMaturity)
+      ? 'closed'
+      : matured
+        ? 'matured'
+        : 'open';
+
+  // P&L: closed/settled positions have 100% realized P&L and 0 unrealized P&L.
   const investedUsd = ownCapitalUsd(L);
   const pnlUsd = netValueUsd + L.withdrawalsUsd - L.contributionsUsd;
   const pnlPct = investedUsd > EPS ? (pnlUsd / investedUsd) * 100 : NaN;
-  const realizedUsd = L.realizedUsd;
-  const unrealizedUsd = pnlUsd - realizedUsd;
+  const realizedUsd = status === 'closed' ? pnlUsd : L.realizedUsd;
+  const unrealizedUsd = status === 'closed' ? 0 : pnlUsd - realizedUsd;
 
   const assetFlowsKnown = Number.isFinite(L.contributionsAsset) && Number.isFinite(L.withdrawalsAsset);
   const pnlAsset = assetFlowsKnown && A > 0 ? netValueUsd / A + L.withdrawalsAsset - L.contributionsAsset : null;
@@ -319,13 +326,6 @@ export function valuePosition(p: Position, q: MarketQuote | null, now = Date.now
       points += exposure * p.points.perDay * p.points.multiplier * ((e - h.start) / DAY_MS);
     }
   }
-
-  const status: PositionStatus =
-    (L.units <= EPS || (matured && isSettledMaturity)) && L.debtUnits <= EPS && (L.hasExit || isSettledMaturity)
-      ? 'closed'
-      : matured
-        ? 'matured'
-        : 'open';
 
   return {
     ledger: L,
