@@ -410,13 +410,26 @@ export function EditPositionModal({
                       if (view && !isCycleProjected && onRemovePosition) {
                         onRemovePosition(view.p.id);
                       }
-                      if (resolvedMarket) {
-                        onSaveCycleData((prev) => ({
+                      onSaveCycleData((prev) => {
+                        const removedMarketIds = new Set(
+                          prev.markets
+                            .filter(
+                              (m) =>
+                                m.id === resolvedMarket?.id ||
+                                (view &&
+                                  (m.legacyPositionId === view.p.id ||
+                                    m.linkedPositionId === view.p.id ||
+                                    m.id === `legacy-mkt-${view.p.id}`)),
+                            )
+                            .map((m) => m.id),
+                        );
+                        if (removedMarketIds.size === 0) return prev;
+                        return {
                           ...prev,
-                          markets: prev.markets.filter((m) => m.id !== resolvedMarket.id),
-                          events: prev.events.filter((ev) => ev.marketId !== resolvedMarket.id),
-                        }));
-                      }
+                          markets: prev.markets.filter((m) => !removedMarketIds.has(m.id)),
+                          events: prev.events.filter((ev) => !ev.marketId || !removedMarketIds.has(ev.marketId)),
+                        };
+                      });
                       onClose();
                     }}
                     className={btn.danger}

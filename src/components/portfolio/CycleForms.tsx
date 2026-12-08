@@ -254,7 +254,7 @@ export function CycleOperationForm({
   const [newProjectName, setNewProjectName] = useState('');
   const [newProtocolId, setNewProtocolId] = useState<string>('pendle');
   const [newProtocolName, setNewProtocolName] = useState<string>('Pendle');
-  const [marketId, setMarketId] = useState<string>(state.markets[0]?.id ?? '');
+  const [marketId, setMarketId] = useState<string>(initialOp === 'buy_market' ? '' : (state.markets[0]?.id ?? ''));
   const [liveMarketId, setLiveMarketId] = useState<string>('');
   const [liveProtocol, setLiveProtocol] = useState<ProtocolId>('pendle');
   const [liveMarketData, setLiveMarketData] = useState<MarketData | null>(null);
@@ -427,13 +427,12 @@ export function CycleOperationForm({
     const defaultChain = pid === 'exponent' ? 'Solana' : 'Ethereum';
     setChain(defaultChain);
     setPayChain(defaultChain);
-    if (marketId === '__new__' || !newMarketName) {
-      setLiveMarketId('');
-      setNewMarketName('');
-      setNewMarketIcon(null);
-      setLiveMarketData(null);
-      setUnitPriceUsd(NaN);
-    }
+    setMarketId('');
+    setLiveMarketId('');
+    setNewMarketName('');
+    setNewMarketIcon(null);
+    setLiveMarketData(null);
+    setUnitPriceUsd(NaN);
   };
 
   const submit = () => {
@@ -473,7 +472,8 @@ export function CycleOperationForm({
     }
 
     if (op === 'buy_market') {
-      if (!newMarketName.trim() && !state.markets.some((m) => m.id === marketId)) {
+      const hasSelectedExisting = Boolean(marketId && marketId !== '__new__' && state.markets.some((m) => m.id === marketId));
+      if (!newMarketName.trim() && !hasSelectedExisting) {
         setNotice({ text: 'ابتدا بازار مورد نظر را انتخاب کنید.', tone: 'err' });
         return;
       }
@@ -553,7 +553,23 @@ export function CycleOperationForm({
         }
 
         let mid = marketId;
-        const existingMkt = next.markets.find((m) => m.id === mid);
+        let existingMkt = next.markets.find((m) => m.id === mid);
+        if (!existingMkt && mid && mid !== '__new__') {
+          const bridgedMkt = state.markets.find((m) => m.id === mid);
+          if (bridgedMkt) {
+            const cloned: CycleMarket = {
+              ...bridgedMkt,
+              id: bridgedMkt.id.startsWith('legacy-mkt-') ? newId() : bridgedMkt.id,
+              projectId: pid,
+              legacyPositionId: undefined,
+              linkedPositionId: undefined,
+              updatedAt: now,
+            };
+            next = { ...next, markets: [...next.markets, cloned] };
+            existingMkt = cloned;
+            mid = cloned.id;
+          }
+        }
         if ((!existingMkt || mid === '__new__') && newMarketName.trim()) {
           const m: CycleMarket = {
             id: newId(),
