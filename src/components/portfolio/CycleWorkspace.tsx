@@ -456,7 +456,7 @@ export function CycleWorkspace({
                         {cr.cycle.status === 'active' ? 'فعال' : cr.cycle.status === 'completed' ? 'تکمیل‌شده' : 'متوقف'}
                       </Chip>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                       <div>
                         <span className="text-sx-muted block">سرمایه اولیه</span>
                         <Usd x={cr.initialExternalCapitalUsd} />
@@ -465,7 +465,7 @@ export function CycleWorkspace({
                         <span className="text-sx-muted block">دارایی فعلی</span>
                         {cr.currentAssetsValueUsd === null ? '—' : <Usd x={cr.currentAssetsValueUsd} />}
                       </div>
-                      <div>
+                      <div className="col-span-2 sm:col-span-1">
                         <span className="text-sx-muted block">سود و زیان چرخه</span>
                         {cr.netPnlUsd === null ? 'ناقص' : <Pnl usd={cr.netPnlUsd} pct={cr.roiPct} size="sm" word={false} />}
                       </div>
@@ -538,7 +538,7 @@ export function CycleWorkspace({
                         {pr.expiredMarketsCount > 0 && <Chip tone="warning"><Num>{formatNumber(pr.expiredMarketsCount, 0)}</Num> سررسید</Chip>}
                       </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                       <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
                         <span className="text-sx-muted block mb-0.5">اصل سرمایه ورودی</span>
                         <span className="font-medium text-sx-text"><Usd x={projExternalCost} /></span>
@@ -547,7 +547,7 @@ export function CycleWorkspace({
                         <span className="text-sx-muted block mb-0.5">پاداش Claim شده</span>
                         <span className="font-medium text-sx-text">{pr.claimedRewardsUsd === null ? '—' : <Usd x={pr.claimedRewardsUsd} />}</span>
                       </div>
-                      <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
+                      <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2 col-span-2 sm:col-span-1">
                         <span className="text-sx-muted block mb-0.5">سود و زیان</span>
                         {projPnl === null ? 'ناقص' : <Pnl usd={projPnl} pct={projRoi ?? NaN} size="sm" word={false} />}
                       </div>
@@ -983,7 +983,7 @@ export function CycleWorkspace({
                                       </div>
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-3 text-sm shrink-0">
+                                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-sm min-w-0 max-w-full">
                                     {ev.fromAsset && ev.fromAmount ? (
                                       <span className="text-sx-red font-medium" dir="ltr">
                                         −<Num>{formatToken(ev.fromAmount, ev.fromAsset.symbol, 4)}</Num>
@@ -1127,7 +1127,7 @@ export function CycleWorkspace({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
                       <div>
                         <span className="text-sx-muted block">موجودی فعلی</span>
                         <Num>{formatToken(ha.amount, ha.asset.symbol, 6)}</Num>
@@ -1305,7 +1305,7 @@ export function CycleWorkspace({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-3 text-xs shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs min-w-0 max-w-full">
                             {ev.fromAsset && ev.fromAmount ? (
                               <span className="text-sx-red font-medium" dir="ltr">
                                 −<Num>{formatToken(ev.fromAmount, ev.fromAsset.symbol, 4)}</Num>

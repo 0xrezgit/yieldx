@@ -52,9 +52,11 @@ function Select<T extends string>({ label, value, onChange, options }: { label: 
 /** A figure in the hero band's secondary row — Kashi elevated mini-tile. */
 function Figure({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="min-w-0 flex flex-col gap-1 rounded-xl border border-sx-border/75 bg-sx-raised/45 px-3.5 py-2.5 transition-colors hover:border-sx-border">
-      <span className="text-xs text-sx-muted">{label}</span>
-      <span className="text-[15px] font-medium text-sx-text leading-snug">{children}</span>
+    <div className="min-w-0 h-full flex flex-col justify-between gap-1.5 rounded-xl border border-sx-border/75 bg-sx-raised/45 px-3.5 py-3 transition-colors hover:border-sx-border">
+      <div className="flex flex-col gap-1 min-w-0">
+        <span className="text-[11px] sm:text-xs text-sx-muted leading-4">{label}</span>
+        <span className="text-[15px] font-semibold text-sx-text leading-snug break-words">{children}</span>
+      </div>
       {hint && <span className="text-[11px] text-sx-faint leading-4">{hint}</span>}
     </div>
   );
@@ -222,25 +224,27 @@ function PositionCards({ rows, onEdit, onSettle }: { rows: PositionView[]; onEdi
         const warn = alerts.filter((a) => a.level === 'danger' || a.level === 'warning').length;
         const content = (
           <>
-            <div className="flex items-start justify-between gap-3">
-              <MarketIdentity p={p} size={32} />
-              <div className="flex flex-col items-end gap-1">
+            <div className="flex items-start justify-between gap-3 min-w-0">
+              <div className="min-w-0 flex-1">
+                <MarketIdentity p={p} size={32} />
+              </div>
+              <div className="flex flex-col items-end gap-1 shrink-0">
                 <StatusBadge s={v.status} />
                 {missingUnits && <Chip tone="warning">بدون مقدار توکن</Chip>}
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-sm">
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-sx-border/60 bg-sx-raised/35 p-3 text-sm">
               <div className="flex flex-col gap-0.5 min-w-0">
-                <span className="text-xs text-sx-faint">ارزش</span>
-                <Usd x={v.netValueUsd} />
+                <span className="text-[11px] text-sx-faint">ارزش خالص</span>
+                <span className="font-medium"><Usd x={v.netValueUsd} /></span>
               </div>
               <div className="flex flex-col gap-0.5 min-w-0">
-                <span className="text-xs text-sx-faint">سود و زیان</span>
+                <span className="text-[11px] text-sx-faint">تا سررسید</span>
+                <span className="font-medium">{v.status === 'closed' ? 'بسته شده' : fmtDays(v.daysLeft)}</span>
+              </div>
+              <div className="col-span-2 flex items-center justify-between gap-2 border-t border-sx-border/50 pt-2 min-w-0">
+                <span className="text-[11px] text-sx-faint shrink-0">سود و زیان</span>
                 <Pnl usd={v.pnlUsd} pct={v.pnlPct} size="sm" word={false} />
-              </div>
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <span className="text-xs text-sx-faint">مانده</span>
-                <span>{v.status === 'closed' ? '—' : fmtDays(v.daysLeft)}</span>
               </div>
             </div>
             <div className="flex items-center justify-between gap-2 border-t border-sx-border/60 pt-2.5">
@@ -349,8 +353,10 @@ const MaturedPnl = ({ m, asset, drop }: { m: MaturedSummary; asset: string; drop
     <span className="flex flex-col gap-0.5">
       <Pnl usd={m.pnlUsd} pct={m.pnlPct} size="sm" />
       {drop !== undefined && (
-        <span className="text-xs text-sx-muted whitespace-nowrap">
-          ایردراپ {drop === null ? '—' : <Usd x={drop} />} · کل {drop === null ? '—' : <Usd x={m.pnlUsd + drop} />}
+        <span className="text-xs text-sx-muted flex flex-wrap items-center gap-x-1.5">
+          <span>ایردراپ {drop === null ? '—' : <Usd x={drop} />}</span>
+          <span aria-hidden>·</span>
+          <span>کل {drop === null ? '—' : <Usd x={m.pnlUsd + drop} />}</span>
         </span>
       )}
     </span>
@@ -686,7 +692,7 @@ export default function Portfolio() {
                 <span className="text-[11px] text-sx-faint">ارزش فعلی + پاداش‌های دریافتی − اصل سرمایه ورودی و کارمزد</span>
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 border-t border-sx-border pt-5">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3 border-t border-sx-border pt-5">
               {(() => {
                 const reinvestedUsd = computedCycle.activeEvents.reduce((s, e) => {
                   if (e.type === 'reinvest_market') return s + (e.usdValueAtTime ?? 0);
@@ -843,23 +849,27 @@ export default function Portfolio() {
           onClick={() => setShowOpModal(false)}
         >
           <div
-            className="w-full max-w-3xl max-h-[92dvh] sm:max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-sx-border bg-sx-surface p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 sx-pop flex flex-col gap-4"
+            className="w-full max-w-3xl max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden rounded-t-2xl sm:rounded-2xl border border-sx-border bg-sx-surface sx-pop flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto h-1 w-10 rounded-full bg-sx-border-strong sm:hidden shrink-0" aria-hidden />
-            <header className="flex items-center justify-between gap-3 border-b border-sx-border pb-3">
-              <h2 className="text-base font-semibold text-sx-text">ثبت عملیات</h2>
-              <button type="button" onClick={() => setShowOpModal(false)} className={btn.ghost} aria-label="بستن">
-                <X size={18} />
-              </button>
-            </header>
-            <CycleOperationForm
-              state={mergedCycleState}
-              heldAssets={computedCycle.heldAssets}
-              onSaveState={saveCycleData}
-              initialOp={opInitialKind}
-              onDone={() => setShowOpModal(false)}
-            />
+            <div className="shrink-0 px-4 sm:px-6 pt-3 pb-3 border-b border-sx-border bg-sx-surface flex flex-col gap-2.5">
+              <div className="mx-auto h-1 w-10 rounded-full bg-sx-border-strong sm:hidden" aria-hidden />
+              <header className="flex items-center justify-between gap-3">
+                <h2 className="text-base font-semibold text-sx-text">ثبت عملیات</h2>
+                <button type="button" onClick={() => setShowOpModal(false)} className={`${btn.ghost} !min-h-10 !px-2.5`} aria-label="بستن">
+                  <X size={18} />
+                </button>
+              </header>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6">
+              <CycleOperationForm
+                state={mergedCycleState}
+                heldAssets={computedCycle.heldAssets}
+                onSaveState={saveCycleData}
+                initialOp={opInitialKind}
+                onDone={() => setShowOpModal(false)}
+              />
+            </div>
           </div>
         </div>
       )}

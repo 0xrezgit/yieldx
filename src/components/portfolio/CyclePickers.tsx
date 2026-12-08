@@ -84,7 +84,7 @@ export function ProtocolPicker({
 
   return (
     <div className="min-w-0 relative">
-      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 truncate">
+      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 leading-snug">
         {label}
       </label>
       <button
@@ -93,7 +93,7 @@ export function ProtocolPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="w-full h-11 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-sx-text text-sm transition-colors"
+        className="w-full min-h-11 py-2 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-right text-sx-text text-sm transition-colors"
       >
         {value ? (
           <span className="inline-flex items-center gap-2 min-w-0">
@@ -101,12 +101,12 @@ export function ProtocolPicker({
             <span dir="ltr" className="truncate">{current ? protocols[current].name : value}</span>
           </span>
         ) : (
-          <span className="text-sx-faint">انتخاب پروتکل</span>
+          <span className="text-sx-faint leading-snug">انتخاب پروتکل</span>
         )}
         <ChevronDown size={14} className="text-sx-muted shrink-0" aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full min-w-60 rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
+        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
           <div className="relative">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sx-muted" aria-hidden />
             <input
@@ -184,7 +184,7 @@ export function ChainPicker({
 
   return (
     <div className="min-w-0 relative">
-      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 truncate">
+      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 leading-snug">
         {label}
       </label>
       <button
@@ -193,7 +193,7 @@ export function ChainPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="w-full h-11 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-sx-text text-sm transition-colors"
+        className="w-full min-h-11 py-2 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-right text-sx-text text-sm transition-colors"
       >
         {value ? (
           <span className="inline-flex items-center gap-2 min-w-0">
@@ -201,12 +201,12 @@ export function ChainPicker({
             <span className="truncate">{chainFa(value)}</span>
           </span>
         ) : (
-          <span className="text-sx-faint">انتخاب شبکه</span>
+          <span className="text-sx-faint leading-snug">انتخاب شبکه</span>
         )}
         <ChevronDown size={14} className="text-sx-muted shrink-0" aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full min-w-56 rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
+        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-56 max-w-[calc(100vw-2rem)] rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
           <div className="relative">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sx-muted" aria-hidden />
             <input
@@ -348,7 +348,7 @@ export function AssetPicker({
 
   return (
     <div className="min-w-0 relative">
-      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 truncate">
+      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 leading-snug">
         {label}
       </label>
       <button
@@ -357,7 +357,7 @@ export function AssetPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="w-full h-11 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-sx-text text-sm transition-colors"
+        className="w-full min-h-11 py-2 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-right text-sx-text text-sm transition-colors"
       >
         {value ? (
           <span className="inline-flex items-center gap-2 min-w-0">
@@ -365,12 +365,12 @@ export function AssetPicker({
             <span dir="ltr" className="truncate font-medium">{value}</span>
           </span>
         ) : (
-          <span className="text-sx-faint">جست‌وجو و انتخاب توکن</span>
+          <span className="text-sx-faint leading-snug">جست‌وجو و انتخاب توکن</span>
         )}
         <ChevronDown size={14} className="text-sx-muted shrink-0" aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full min-w-64 rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
+        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
           <div className="relative">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sx-muted" aria-hidden />
             <input
@@ -472,7 +472,7 @@ export function LiveMarketPicker({
 
   return (
     <div className="min-w-0 relative">
-      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 truncate">
+      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 leading-snug">
         {label}
       </label>
       <button
@@ -481,17 +481,17 @@ export function LiveMarketPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="w-full h-11 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-sx-text text-sm transition-colors"
+        className="w-full min-h-11 py-2 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-right text-sx-text text-sm transition-colors"
       >
         {selectedMarketName ? (
-          <span dir="ltr" className="truncate font-medium">{selectedMarketName}</span>
+          <span dir="ltr" className="font-medium break-words text-left leading-snug">{selectedMarketName}</span>
         ) : (
-          <span className="text-sx-faint">جست‌وجو و انتخاب بازار (Pendle / Spectra / Exponent / ...)</span>
+          <span className="text-sx-faint leading-snug">جست‌وجو و انتخاب بازار (Pendle / Spectra / Exponent)</span>
         )}
         <ChevronDown size={14} className="text-sx-muted shrink-0" aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full min-w-72 rounded-lg border border-sx-border bg-sx-surface sx-pop p-2.5 flex flex-col gap-2">
+        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-sx-border bg-sx-surface sx-pop p-2.5 flex flex-col gap-2">
           <div className="relative">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sx-muted" aria-hidden />
             <input
@@ -606,7 +606,7 @@ export function ExistingMarketPicker({
 
   return (
     <div className="min-w-0 relative">
-      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 truncate">
+      <label htmlFor={id} className="text-xs text-sx-muted block mb-1.5 leading-snug">
         {label}
       </label>
       <button
@@ -615,21 +615,21 @@ export function ExistingMarketPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="w-full h-11 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-sx-text text-sm transition-colors"
+        className="w-full min-h-11 py-2 flex items-center justify-between gap-2 bg-sx-raised border border-sx-border hover:border-strong rounded-md px-3 text-right text-sx-text text-sm transition-colors"
       >
         {selected ? (
-          <span className="inline-flex items-center gap-2 min-w-0">
+          <span className="inline-flex flex-wrap items-center gap-2 min-w-0">
             <LogoWithNetwork icon={selected.icon} name={selected.name} chain={selected.chain} size={24} />
-            <span dir="ltr" className="truncate font-medium">{selected.assetType} {selected.name}</span>
-            <span className="text-xs text-sx-muted">({chainFa(selected.chain)})</span>
+            <span dir="ltr" className="font-medium break-words">{selected.assetType} {selected.name}</span>
+            <span className="text-xs text-sx-muted shrink-0">({chainFa(selected.chain)})</span>
           </span>
         ) : (
-          <span className="text-sx-faint">انتخاب بازار</span>
+          <span className="text-sx-faint leading-snug">انتخاب بازار</span>
         )}
         <ChevronDown size={14} className="text-sx-muted shrink-0" aria-hidden />
       </button>
       {open && (
-        <div className="absolute z-40 mt-1.5 w-full min-w-64 rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
+        <div className="absolute right-0 z-40 mt-1.5 w-full min-w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-sx-border bg-sx-surface sx-pop p-2 flex flex-col gap-1">
           <div className="relative">
             <Search size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-sx-muted" aria-hidden />
             <input

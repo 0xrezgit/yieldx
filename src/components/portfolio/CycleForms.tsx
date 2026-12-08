@@ -481,6 +481,13 @@ export function CycleOperationForm({
         setNotice({ text: 'تعداد واحد توکن یا مبلغ پرداختی را وارد کنید.', tone: 'err' });
         return;
       }
+      if (fundingMode === 'held' && !heldAssets.some((h) => h.assetKey === selectedLotKey)) {
+        setNotice({
+          text: 'برای لوپ نقد ابتدا یک دارایی از پرتفوی انتخاب کنید (یا در صورت نبود دارایی، ابتدا پاداش Claim یا واریز ثبت کنید).',
+          tone: 'err',
+        });
+        return;
+      }
     }
 
     if (op === 'points') {
@@ -889,7 +896,7 @@ export function CycleOperationForm({
   return (
     <div className="flex flex-col gap-4">
       {/* Kashi 4-pillar Operation Category Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="tablist" aria-label="دسته عملیات">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2" role="tablist" aria-label="دسته عملیات">
         {(
           [
             { id: 'invest', label: 'خرید / سرمایه‌گذاری', icon: <ShoppingBag size={15} /> },
@@ -907,22 +914,22 @@ export function CycleOperationForm({
               setOp(DEFAULT_OP_FOR_GROUP[g.id]);
               setNotice(null);
             }}
-            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-all ${
+            className={`flex items-center justify-center gap-2 rounded-xl border px-2.5 sm:px-3 py-2.5 text-xs font-medium text-center leading-snug min-w-0 transition-all ${
               activeGroup === g.id
                 ? 'border-sx-accent bg-sx-accent/14 text-sx-text shadow-sm'
                 : 'border-sx-border bg-sx-raised/35 text-sx-muted hover:text-sx-text hover:bg-sx-raised/70'
             }`}
           >
-            <span className={activeGroup === g.id ? 'text-sx-accent' : 'text-sx-muted'}>{g.icon}</span>
-            <span>{g.label}</span>
+            <span className={`shrink-0 ${activeGroup === g.id ? 'text-sx-accent' : 'text-sx-muted'}`}>{g.icon}</span>
+            <span className="min-w-0 break-words">{g.label}</span>
           </button>
         ))}
       </div>
 
       {/* Sub-operation Pills + Plain Guide + Date */}
       <div className="rounded-xl border border-sx-border/75 bg-sx-surface/60 p-3 flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="flex flex-col gap-2 min-w-0 flex-1">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-3 items-start">
+          <div className="flex flex-col gap-2 min-w-0">
             {subOps.length > 1 && (
               <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="زیرمجموعه عملیات">
                 {subOps.map((sub) => {
@@ -961,7 +968,7 @@ export function CycleOperationForm({
               <span className="text-sx-faint">موجودی آزاد کیف پول را واریز نکنید؛ موقع خرید مستقیم «سرمایه جدید» یا «لوپ نقد» را بزنید.</span>
             </div>
           </div>
-          <div className="w-full sm:w-48 shrink-0">
+          <div className="w-full min-w-0">
             <DateField label="تاریخ عملیات" value={date} onChange={setDate} max={today()} />
           </div>
         </div>
@@ -971,7 +978,7 @@ export function CycleOperationForm({
         <>
           {/* Step 1: 3-Platform Visual Selector + Live Market */}
           <StepSection n={1} title="انتخاب پلتفرم و بازار" hint="قیمت زنده مستقیم از API پلتفرم">
-            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="انتخاب پلتفرم بازار">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2" role="radiogroup" aria-label="انتخاب پلتفرم بازار">
               {PLATFORM_IDS.map((pid) => {
                 const info = PROTOCOLS[pid];
                 const cfg = protocols[pid];
@@ -983,14 +990,14 @@ export function CycleOperationForm({
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectPlatform(pid)}
-                    className={`flex flex-col sm:flex-row items-center gap-2 sm:gap-2.5 rounded-xl border p-2.5 sm:px-3.5 sm:py-3 text-right transition-all ${
+                    className={`min-w-0 flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2.5 rounded-xl border p-2 sm:px-3.5 sm:py-3 text-right transition-all ${
                       selected
                         ? 'border-sx-accent bg-sx-accent/12 shadow-sm ring-1 ring-sx-accent/30'
                         : 'border-sx-border bg-sx-surface/70 hover:bg-sx-raised/70'
                     }`}
                   >
                     <TokenLogo src={info.logo} name={info.name} size={28} />
-                    <div className="min-w-0 flex-1 text-center sm:text-right">
+                    <div className="min-w-0 w-full flex-1 text-center sm:text-right">
                       <div className="text-xs sm:text-sm font-semibold text-sx-text truncate" dir="ltr">
                         {info.name}
                       </div>
@@ -1272,7 +1279,7 @@ export function CycleOperationForm({
             )}
 
             {(fundingMode === 'external' || fundingMode === 'unallocated') && (
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <ChainPicker label="شبکه پرداخت" value={payChain} onChange={setPayChain} />
                 <AssetPicker
                   label="ارز پرداختی"
@@ -1306,7 +1313,7 @@ export function CycleOperationForm({
                   </button>
                 </div>
                 {multiSources.map((ms, idx) => (
-                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
                     <SelectField
                       label="منبع"
                       value={ms.lotKey}
@@ -1347,7 +1354,7 @@ export function CycleOperationForm({
       {op === 'claim_reward' && (
         <StepSection n={1} title="ثبت دریافت پاداش (Claim)" hint="قیمت لحظه‌ای از Pendle / DEX">
           <ExistingMarketPicker label="بازار مبدأ پاداش" value={marketId} markets={state.markets} onChange={setMarketId} />
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <ChainPicker
               label="شبکه پاداش"
               value={rewardChain}
@@ -1447,7 +1454,7 @@ export function CycleOperationForm({
             </div>
           )}
           {claimPostAction === 'split' && (
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <NumberField persian label="مقدار نگهداری" value={splitHoldAmt} onChange={setSplitHoldAmt} />
               <NumberField persian label="مقدار تبدیل" value={splitConvertAmt} onChange={setSplitConvertAmt} />
               <AssetPicker
@@ -1541,7 +1548,7 @@ export function CycleOperationForm({
 
       {op === 'external_deposit' && (
         <StepSection n={1} title="جزئیات واریز جدید">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <ChainPicker label="شبکه واریز" value={toChain} onChange={setToChain} />
             <AssetPicker
               label="توکن واریزی"
@@ -1703,7 +1710,7 @@ export function CycleOperationForm({
                   />
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <NumberField
                   persian
                   label="کارمزد معامله / بریج"
@@ -1805,8 +1812,8 @@ export function CycleOperationForm({
         </p>
       )}
 
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <button type="button" onClick={submit} className={btn.primary}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <button type="button" onClick={submit} className={`${btn.primary} w-full sm:w-auto justify-center`}>
           <Check size={16} aria-hidden /> ثبت و به‌روزرسانی چرخه
         </button>
         {op === 'points' && (
