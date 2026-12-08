@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import type { CapitalCycleState, CycleMarket, FinancialEvent, PricingStatus } from '../../types/cycle';
 import type { Position } from '../../types/position';
@@ -26,16 +27,17 @@ import {
   MARKET_STATUS_FA,
   MARKET_STATUS_TONE,
 } from '../../lib/portfolio/cycle-storage';
-import { fetchMarket } from '../../lib/data/market-data';
+import { fetchMarket, fetchMarketsShared } from '../../lib/data/market-data';
 import { lookupRewardPrice } from '../../lib/portfolio/price-lookup';
 import type { ProtocolId } from '../../types/protocol';
-import { chainFa } from '../../lib/portfolio/labels';
+import { chainFa, protocolLogo } from '../../lib/portfolio/labels';
 import { newId } from '../../lib/portfolio/portfolio';
 import { tokenInfo } from '../../lib/portfolio/tokens';
 import { formatDate, formatDateTime, formatNumber, formatToken } from '../../lib/utils/formatting';
 import { LogoWithNetwork } from '../ui/asset-identity';
 import { DateField, NumberField, SelectField } from '../ui/field';
 import { Num } from '../ui/num';
+import { TokenLogo } from '../ui/token-logo';
 import { btn, Chip, Panel, Pnl, Segmented, Stat, StatGrid, Usd } from './parts';
 import { CycleOperationForm, type OperationKind } from './CycleForms';
 import { INVESTMENT_GOALS } from './CyclePickers';
@@ -51,6 +53,7 @@ interface Props {
   positions?: Position[];
   views?: PositionView[];
   onSavePosition?: (p: Position) => void;
+  onRemovePosition?: (id: string) => void;
 }
 
 export function CycleWorkspace({
@@ -60,6 +63,7 @@ export function CycleWorkspace({
   positions = [],
   views = [],
   onSavePosition,
+  onRemovePosition,
 }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [filters, setFilters] = useState<PortfolioFilters>({
@@ -83,6 +87,7 @@ export function CycleWorkspace({
   const [editingSeasonId, setEditingSeasonId] = useState<string | null>(null);
   const [editPointsVal, setEditPointsVal] = useState(NaN);
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
+  const [confirmDeleteMarketId, setConfirmDeleteMarketId] = useState<string | null>(null);
   const [fetchedPrices, setFetchedPrices] = useState<Record<string, { priceUsd: number; at: string; source: PricingStatus }>>({});
 
   const mergedCycleData = useMemo(
@@ -136,16 +141,15 @@ export function CycleWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by held asset keys
   }, [heldKeySignature]);
 
-  // Auto-fetch live Pendle / DEX prices for open CycleMarkets with a liveMarketId
+  // Auto-fetch live Pendle / DEX prices for open CycleMarkets (even if liveMarketId is missing)
   const liveMktSignature = mergedCycleData.markets
-    .filter((m) => m.liveMarketId && m.status === 'active')
-    .map((m) => `${m.id}:${m.protocol ?? 'pendle'}:${m.liveMarketId}:${m.assetType}`)
+    .filter((m) => m.status === 'active')
+    .map((m) => `${m.id}:${m.protocol ?? 'pendle'}:${m.liveMarketId ?? ''}:${m.tokenName}:${m.chain}:${m.maturityDate}:${m.assetType}`)
     .sort()
     .join('|');
   useEffect(() => {
     const targets = mergedCycleData.markets.filter(
       (m) =>
-        m.liveMarketId &&
         m.status === 'active' &&
         !livePrices[m.id] &&
         !livePrices[`cycle-mkt-${m.id}`] &&
@@ -156,15 +160,53 @@ export function CycleWorkspace({
     Promise.all(
       targets.map(async (m) => {
         const proto = (m.protocol || 'pendle').toLowerCase() as ProtocolId;
+        if (m.liveMarketId) {
+          try {
+            const { market } = await fetchMarket(proto, m.liveMarketId, 0, ctrl.signal);
+            const tokenPx = m.assetType.toUpperCase() === 'PT' ? market.ptPrice : market.ytPrice;
+            const assetUsd = market.underlyingPrice ?? 1;
+            if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
+              return [
+                m.id,
+                { priceUsd: tokenPx * assetUsd, at: new Date().toISOString(), source: 'market' as PricingStatus },
+              ] as const;
+            }
+          } catch {
+            // fallback to list lookup below
+          }
+        }
         try {
-          const { market } = await fetchMarket(proto, m.liveMarketId!, 0, ctrl.signal);
-          const tokenPx = m.assetType.toUpperCase() === 'PT' ? market.ptPrice : market.ytPrice;
-          const assetUsd = market.underlyingPrice ?? 1;
-          if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
-            return [
-              m.id,
-              { priceUsd: tokenPx * assetUsd, at: new Date().toISOString(), source: 'market' as PricingStatus },
-            ] as const;
+          const { markets } = await fetchMarketsShared(proto);
+          const nameLower = m.name.trim().toLowerCase();
+          const symLower = m.tokenName.trim().toLowerCase();
+          const ch = m.chain.trim().toLowerCase();
+          const targetMat = m.maturityDate ? new Date(m.maturityDate).getTime() : NaN;
+          const candidates = markets.filter((item) => {
+            const iName = item.name.trim().toLowerCase();
+            const iSym = (item.asset?.symbol ?? '').trim().toLowerCase();
+            const sMatch =
+              (nameLower && iName === nameLower) ||
+              (symLower && (iSym === symLower || iName === symLower || iName.includes(symLower)));
+            const cMatch = !ch || item.chain.trim().toLowerCase() === ch;
+            return sMatch && cMatch;
+          });
+          if (candidates.length > 0) {
+            const best = Number.isFinite(targetMat)
+              ? candidates.slice().sort(
+                  (a, b) =>
+                    Math.abs(new Date(a.maturity).getTime() - targetMat) -
+                    Math.abs(new Date(b.maturity).getTime() - targetMat),
+                )[0]
+              : candidates[0];
+            const { market } = await fetchMarket(proto, best.id, 0, ctrl.signal);
+            const tokenPx = m.assetType.toUpperCase() === 'PT' ? market.ptPrice : market.ytPrice;
+            const assetUsd = market.underlyingPrice ?? 1;
+            if (Number.isFinite(tokenPx) && Number.isFinite(assetUsd)) {
+              return [
+                m.id,
+                { priceUsd: tokenPx * assetUsd, at: new Date().toISOString(), source: 'market' as PricingStatus },
+              ] as const;
+            }
           }
         } catch {
           // ignore
@@ -229,6 +271,7 @@ export function CycleWorkspace({
           market={editingMarket}
           cycleData={mergedCycleData}
           onSavePosition={onSavePosition}
+          onRemovePosition={onRemovePosition}
           onSaveCycleData={saveCycleData}
           onClose={() => setEditingMarket(null)}
         />
@@ -353,72 +396,47 @@ export function CycleWorkspace({
             </div>
           )}
 
-          {/* Independent YT Portfolio Summary */}
+          {/* Unified Kashi 4-column KPI summary */}
           <div className="flex flex-col gap-3 rounded-2xl border border-sx-accent/30 bg-gradient-to-b from-sx-accent/[0.06] to-sx-raised/25 p-4 md:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-sx-text flex items-center gap-2">
                 <Sparkles size={15} className="text-sx-accent shrink-0" aria-hidden />
-                شاخص مستقل سرمایه‌گذاری‌های YT
+                خلاصه عملکرد YT و چرخه سرمایه
               </h3>
               <div className="flex items-center gap-1.5 text-xs">
                 <Chip tone="accent"><Num>{formatNumber(ytSummary.activeMarketsCount, 0)}</Num> فعال</Chip>
-                <Chip tone="warning"><Num>{formatNumber(ytSummary.expiredMarketsCount, 0)}</Num> منقضی / در انتظار Claim</Chip>
+                {ytSummary.expiredMarketsCount > 0 && (
+                  <Chip tone="warning"><Num>{formatNumber(ytSummary.expiredMarketsCount, 0)}</Num> سررسید / در انتظار Claim</Chip>
+                )}
               </div>
             </div>
             <StatGrid cols={4}>
-              <Stat label="تعداد کل پوزیشن‌های YT">
+              <Stat label="پوزیشن‌های YT">
                 <Num>{formatNumber(ytSummary.totalYtPositions, 0)}</Num>
               </Stat>
-              <Stat label="ارزش پوزیشن‌های YT فعال">
+              <Stat label="ارزش YT فعال">
                 {ytSummary.activeYtValueUsd === null ? '—' : <Usd x={ytSummary.activeYtValueUsd} />}
               </Stat>
-              <Stat label="مجموع سرمایه تخصیصی YT">
+              <Stat label="سرمایه تخصیصی YT">
                 <Usd x={ytSummary.totalAllocatedCapitalUsd} />
               </Stat>
-              <Stat label="سود و زیان خالص کل YT">
+              <Stat label="سود و زیان خالص YT">
                 {ytSummary.netPnlUsd === null ? 'ناقص' : <Pnl usd={ytSummary.netPnlUsd} pct={ytSummary.roiPct ?? NaN} size="sm" />}
-              </Stat>
-              <Stat label="سود و زیان تحقق‌یافته YT">
-                {ytSummary.realizedPnlUsd === null ? '—' : <Pnl usd={ytSummary.realizedPnlUsd} size="sm" word={false} />}
-              </Stat>
-              <Stat label="سود و زیان تحقق‌نیافته YT">
-                {ytSummary.unrealizedPnlUsd === null ? '—' : <Pnl usd={ytSummary.unrealizedPnlUsd} size="sm" word={false} />}
               </Stat>
               <Stat label="پاداش‌های Claim شده">
                 {ytSummary.claimedRewardsAtClaimUsd === null ? 'نامعلوم' : <Usd x={ytSummary.claimedRewardsAtClaimUsd} />}
               </Stat>
-              <Stat label="در انتظار Claim (تخمینی)" q={ytSummary.pendingClaimEstimatedUsd > 0 ? 'estimate' : undefined}>
-                <Usd x={ytSummary.pendingClaimEstimatedUsd} />
+              <Stat label="دارایی‌های نگهداری‌شده">
+                {summary.heldAssetsValueUsd === null ? '—' : <Usd x={summary.heldAssetsValueUsd} />}
+              </Stat>
+              <Stat label="کارمزدها و Gas">
+                <Usd x={summary.totalFeesUsd} />
+              </Stat>
+              <Stat label="مجموع Points">
+                <Num>{formatNumber(summary.totalPoints, 0)}</Num>
               </Stat>
             </StatGrid>
           </div>
-
-          <StatGrid cols={4}>
-            <Stat label="مجموع دارایی‌های چرخه" q={summary.totalPortfolioValueUsd === null ? 'missing' : 'manual'}>
-              {summary.totalPortfolioValueUsd === null ? '—' : <Usd x={summary.totalPortfolioValueUsd} />}
-            </Stat>
-            <Stat label="دارایی‌های نگهداری‌شده">
-              {summary.heldAssetsValueUsd === null ? '—' : <Usd x={summary.heldAssetsValueUsd} />}
-            </Stat>
-            <Stat label="پاداش‌های مصرف‌نشده">
-              {summary.unspentClaimedRewardsValueUsd === null ? '—' : <Usd x={summary.unspentClaimedRewardsValueUsd} />}
-            </Stat>
-            <Stat label="سرمایه جدید واردشده">
-              <Usd x={summary.totalNewCapitalUsd} />
-            </Stat>
-            <Stat label="سود و زیان خالص چرخه">
-              {summary.netPnlUsd === null ? '—' : <Pnl usd={summary.netPnlUsd} pct={summary.roiPct} size="sm" />}
-            </Stat>
-            <Stat label="مجموع کارمزدها و Gas">
-              <Usd x={summary.totalFeesUsd} />
-            </Stat>
-            <Stat label="چرخه‌های فعال">
-              <Num>{formatNumber(computed.cycleReports.filter((c) => c.cycle.status === 'active').length, 0)}</Num>
-            </Stat>
-            <Stat label="مجموع Points">
-              <Num>{formatNumber(summary.totalPoints, 0)}</Num>
-            </Stat>
-          </StatGrid>
 
           {computed.cycleReports.length > 0 && (
             <div className="flex flex-col gap-2 border-t border-sx-border pt-4">
@@ -475,9 +493,12 @@ export function CycleWorkspace({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-medium text-sx-text">{pr.project.name}</div>
-                      <div className="text-xs text-sx-muted" dir="ltr">{pr.project.protocol}</div>
+                    <div className="flex items-center gap-2.5">
+                      <TokenLogo src={protocolLogo(pr.project.protocol as ProtocolId)} name={pr.project.name} size={24} />
+                      <div>
+                        <div className="font-medium text-sx-text">{pr.project.name}</div>
+                        <div className="text-xs text-sx-muted" dir="ltr">{pr.project.protocol}</div>
+                      </div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Chip tone="accent"><Num>{formatNumber(pr.activeMarketsCount, 0)}</Num> فعال</Chip>
@@ -523,6 +544,7 @@ export function CycleWorkspace({
                       (linkedView && linkedView.v.tokenPrice.quality !== 'missing' && linkedView.v.tokenPrice.quality !== 'manual') ||
                       combinedPrices[mr.market.id]?.source === 'market' ||
                       combinedPrices[`cycle-mkt-${mr.market.id}`]?.source === 'market';
+                    const isConfirmingDelete = confirmDeleteMarketId === mr.market.id;
                     return (
                       <div key={mr.market.id} className="rounded-xl border border-sx-border bg-sx-surface p-4 flex flex-col gap-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -555,16 +577,61 @@ export function CycleWorkspace({
                             >
                               <Pencil size={13} aria-hidden /> ویرایش
                             </button>
-                            <button
-                              type="button"
-                              className={btn.ghost}
-                              onClick={() => {
-                                setEditingMarketId(editingMarketId === mr.market.id ? null : mr.market.id);
-                                setManualMarketPrice(mr.market.manualPriceUsd ?? NaN);
-                              }}
-                            >
-                              قیمت‌گذاری دستی
-                            </button>
+                            {!hasLiveApiPrice && (
+                              <button
+                                type="button"
+                                className={btn.ghost}
+                                onClick={() => {
+                                  setEditingMarketId(editingMarketId === mr.market.id ? null : mr.market.id);
+                                  setManualMarketPrice(mr.market.manualPriceUsd ?? NaN);
+                                }}
+                              >
+                                قیمت‌گذاری دستی
+                              </button>
+                            )}
+                            {isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5 rounded-lg border border-sx-red/40 bg-sx-red/10 px-2 py-1">
+                                <button
+                                  type="button"
+                                  className="text-xs font-medium text-sx-red hover:underline"
+                                  onClick={() => {
+                                    if (mr.market.legacyPositionId && onRemovePosition) {
+                                      onRemovePosition(mr.market.legacyPositionId);
+                                    } else if (mr.market.id.startsWith('legacy-mkt-') && onRemovePosition) {
+                                      onRemovePosition(mr.market.id.replace('legacy-mkt-', ''));
+                                    }
+                                    if (onRemovePosition) {
+                                      onRemovePosition(`cycle-mkt-${mr.market.id}`);
+                                    }
+                                    saveCycleData((prev) => ({
+                                      ...prev,
+                                      markets: prev.markets.filter((m) => m.id !== mr.market.id),
+                                      events: prev.events.filter((ev) => ev.marketId !== mr.market.id),
+                                    }));
+                                    setConfirmDeleteMarketId(null);
+                                  }}
+                                >
+                                  تایید حذف
+                                </button>
+                                <span className="text-sx-muted text-[11px]">|</span>
+                                <button
+                                  type="button"
+                                  className="text-xs text-sx-muted hover:text-sx-text"
+                                  onClick={() => setConfirmDeleteMarketId(null)}
+                                >
+                                  انصراف
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`${btn.ghost} text-sx-red/85 hover:text-sx-red hover:bg-sx-red/10`}
+                                onClick={() => setConfirmDeleteMarketId(mr.market.id)}
+                                title="حذف بازار"
+                              >
+                                <Trash2 size={13} aria-hidden /> حذف
+                              </button>
+                            )}
                           </div>
                         </div>
 
