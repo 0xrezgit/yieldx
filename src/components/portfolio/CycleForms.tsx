@@ -1,18 +1,23 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Award,
+  BookOpen,
   Check,
   ChevronDown,
   Coins,
+  Layers,
   Loader2,
   Plus,
   RefreshCw,
+  Repeat,
   ShoppingBag,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import protocols from '../../config/protocols.json';
 import type { MarketData } from '../../types/market';
@@ -36,6 +41,7 @@ import { chainFa } from '../../lib/portfolio/labels';
 import { newId } from '../../lib/portfolio/portfolio';
 import { lookupRewardPrice } from '../../lib/portfolio/price-lookup';
 import { MARKET_STATUS_FA } from '../../lib/portfolio/cycle-storage';
+import { tokenInfo } from '../../lib/portfolio/tokens';
 import { PROTOCOLS } from '../../lib/registry/identity';
 import { formatDate, formatNumber } from '../../lib/utils/formatting';
 import { todayIso } from '../../lib/utils/jalali';
@@ -85,11 +91,123 @@ const DEFAULT_OP_FOR_GROUP: Record<OpGroup, OperationKind> = {
   ledger: 'external_deposit',
 };
 
+const SUB_OPS_BY_GROUP: Record<OpGroup, { value: OperationKind; label: string }[]> = {
+  invest: [{ value: 'buy_market', label: 'ورود به بازار YT / PT / LP' }],
+  settle: [
+    { value: 'claim_reward', label: 'دریافت پاداش (Claim)' },
+    { value: 'sell_settle', label: 'فروش یا تسویه سررسید' },
+  ],
+  move: [
+    { value: 'convert_asset', label: 'تبدیل دارایی (Swap)' },
+    { value: 'cross_chain_transfer', label: 'انتقال بین شبکه‌ها (Bridge)' },
+    { value: 'internal_transfer', label: 'انتقال داخلی چرخه' },
+  ],
+  ledger: [
+    { value: 'external_deposit', label: 'واریز سرمایه جدید' },
+    { value: 'external_withdrawal', label: 'برداشت از پرتفوی' },
+    { value: 'points', label: 'ثبت Points / فصل' },
+  ],
+};
+
+const OP_GUIDE: Record<OperationKind, string> = {
+  buy_market: 'پلتفرم و بازار را انتخاب کنید و مشخص کنید با سرمایه جدید می‌خرید یا از لوپ نقد پرتفوی.',
+  claim_reward: 'پاداش دریافت‌شده از بازار را ثبت کنید تا برای لوپ نقد یا تبدیل در دسترس باشد.',
+  sell_settle: 'پوزیشن را بفروشید یا تسویه نهایی سررسید بازار را ثبت کنید.',
+  convert_asset: 'یک دارایی موجود در پرتفوی را به توکن دیگر تبدیل کنید (آماده‌سازی برای لوپ نقد).',
+  cross_chain_transfer: 'دارایی نگهداری‌شده در پرتفوی را به شبکه دیگری منتقل کنید.',
+  internal_transfer: 'دارایی را بین چرخه‌ها یا پروژه‌های سرمایه‌گذاری جابه‌جا کنید.',
+  external_deposit: 'دارایی تازه از کیف پول بیرونی وارد موجودی پرتفوی کنید.',
+  external_withdrawal: 'دارایی را از پرتفوی خارج و به کیف پول بیرونی منتقل کنید.',
+  points: 'امتیازها و فصل‌های ایردراپ را ثبت کنید (مستقل از محاسبات دلاری).',
+};
+
 const PLATFORM_IDS: ProtocolId[] = ['pendle', 'exponent', 'spectra'];
 
 const today = () => todayIso();
-const toIso = (d: string) =>
-  Number.isFinite(new Date(d).getTime()) ? new Date(d).toISOString() : new Date().toISOString();
+const toIso = (d: string) => {
+  if (d === today()) return new Date().toISOString();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return new Date(`${d}T12:00:00`).toISOString();
+  return Number.isFinite(new Date(d).getTime()) ? new Date(d).toISOString() : new Date().toISOString();
+};
+
+function HeldAssetCardPicker({
+  label,
+  heldAssets,
+  value,
+  onChange,
+  emptyHint,
+}: {
+  label: string;
+  heldAssets: HeldAssetBalance[];
+  value: string;
+  onChange: (asset: HeldAssetBalance) => void;
+  emptyHint?: string;
+}) {
+  if (heldAssets.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-sx-border bg-sx-surface/40 p-3.5 text-xs text-sx-muted leading-relaxed">
+        {emptyHint ||
+          'هنوز دارایی نگهداری‌شده‌ای در پرتفوی ندارید. ابتدا یک پاداش (Claim) یا واریز جدید ثبت کنید.'}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-sx-muted">{label}</span>
+        <span className="text-[11px] text-sx-faint num">{formatNumber(heldAssets.length, 0)} دارایی در دسترس</span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label={label}>
+        {heldAssets.map((h) => {
+          const selected = h.assetKey === value;
+          const logo = tokenInfo(h.asset.symbol)?.logo ?? null;
+          return (
+            <button
+              key={h.assetKey}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(h)}
+              className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-all min-w-0 ${
+                selected
+                  ? 'border-sx-accent bg-sx-accent/12 ring-1 ring-sx-accent/30 shadow-sm'
+                  : 'border-sx-border bg-sx-surface/70 hover:bg-sx-raised/70'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <LogoWithNetwork icon={logo} name={h.asset.symbol} chain={h.asset.chain} size={32} />
+                <div className="min-w-0 flex flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-semibold text-sx-text truncate" dir="ltr">
+                      {h.asset.symbol}
+                    </span>
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-sx-raised text-sx-muted shrink-0">
+                      {chainFa(h.asset.chain)}
+                    </span>
+                  </div>
+                  <span className="text-xs text-sx-muted truncate">
+                    موجودی: <strong className="text-sx-text num">{formatNumber(h.amount, 4)}</strong>
+                  </span>
+                </div>
+              </div>
+              <div className="text-left shrink-0 flex flex-col items-end gap-0.5">
+                {h.currentValueUsd !== null ? (
+                  <span className="text-xs font-medium text-sx-accent num">
+                    {formatDollar(h.currentValueUsd, priceDigits(h.currentValueUsd))}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-sx-faint">بدون قیمت زنده</span>
+                )}
+                {selected && <Check size={14} className="text-sx-accent" aria-hidden />}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function StepSection({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
@@ -203,6 +321,23 @@ export function CycleOperationForm({
   const [pointsPlatform, setPointsPlatform] = useState('Pendle');
   const [pointsAmt, setPointsAmt] = useState(NaN);
 
+  // Sync op when parent opens the modal with a specific initialOp
+  useEffect(() => {
+    setOp(initialOp);
+  }, [initialOp]);
+
+  // Keep selectedLotKey and fromKey synced when heldAssets load asynchronously from localStorage
+  useEffect(() => {
+    if (heldAssets.length > 0) {
+      if (!heldAssets.some((h) => h.assetKey === selectedLotKey)) {
+        setSelectedLotKey(heldAssets[0].assetKey);
+      }
+      if (!heldAssets.some((h) => h.assetKey === fromKey)) {
+        setFromKey(heldAssets[0].assetKey);
+      }
+    }
+  }, [heldAssets, selectedLotKey, fromKey]);
+
   // Fetch live YT/PT price from Pendle / Exponent / Spectra API whenever a live market is selected
   useEffect(() => {
     if (!liveMarketId || !liveProtocol) {
@@ -302,8 +437,40 @@ export function CycleOperationForm({
   };
 
   const submit = () => {
-    const at = toIso(date);
+    let at = toIso(date);
     const now = new Date().toISOString();
+
+    // Ensure same-day lot-consuming operations always receive a timestamp strictly after the consumed lot's acquisition
+    const consumedLotKeys: string[] = [];
+    if (op === 'buy_market' && fundingMode === 'held' && selectedLotKey) {
+      consumedLotKeys.push(selectedLotKey);
+    } else if (op === 'buy_market' && fundingMode === 'multi') {
+      for (const ms of multiSources) {
+        if (ms.lotKey && ms.lotKey !== '__ext__') consumedLotKeys.push(ms.lotKey);
+      }
+    } else if (
+      (op === 'convert_asset' ||
+        op === 'cross_chain_transfer' ||
+        op === 'external_withdrawal' ||
+        op === 'internal_transfer') &&
+      fromKey
+    ) {
+      consumedLotKeys.push(fromKey);
+    }
+    if (consumedLotKeys.length > 0) {
+      const maxLotMs = heldAssets
+        .filter((h) => consumedLotKeys.includes(h.assetKey))
+        .flatMap((h) => h.lots)
+        .reduce((mx, l) => Math.max(mx, new Date(l.acquiredAt).getTime()), -Infinity);
+      const atMs = new Date(at).getTime();
+      if (
+        Number.isFinite(maxLotMs) &&
+        new Date(atMs).toDateString() === new Date(maxLotMs).toDateString() &&
+        atMs <= maxLotMs
+      ) {
+        at = new Date(maxLotMs + 60_000).toISOString();
+      }
+    }
 
     if (op === 'buy_market') {
       if (!newMarketName.trim() && !state.markets.some((m) => m.id === marketId)) {
@@ -355,11 +522,32 @@ export function CycleOperationForm({
       if (op === 'buy_market') {
         const pRes = ensureProject(next);
         next = pRes.next;
-        const pid = pRes.pid;
-        if (!pid) return prev;
+        let pid = pRes.pid;
+        if (!pid || !next.projects.some((p) => p.id === pid)) {
+          const protoKey = (liveProtocol || newProtocolId || 'pendle').toLowerCase() as ProtocolId;
+          const protoName = protocols[protoKey]?.name ?? (newProjectName.trim() || newProtocolName.trim() || 'Pendle');
+          const existingInNext = next.projects.find(
+            (p) => p.id === pid || p.protocol.toLowerCase() === protoKey || p.name.toLowerCase() === protoName.toLowerCase(),
+          );
+          if (existingInNext) {
+            pid = existingInNext.id;
+          } else {
+            const createdProj: CycleProject = {
+              id: pid || newId(),
+              name: newProjectName.trim() || protoName,
+              protocol: protoKey,
+              description: '',
+              createdAt: now,
+              updatedAt: now,
+            };
+            next = { ...next, projects: [...next.projects, createdProj] };
+            pid = createdProj.id;
+          }
+        }
 
         let mid = marketId;
-        if ((mid === '__new__' || !next.markets.length) && newMarketName.trim()) {
+        const existingMkt = next.markets.find((m) => m.id === mid);
+        if ((!existingMkt || mid === '__new__') && newMarketName.trim()) {
           const m: CycleMarket = {
             id: newId(),
             projectId: pid,
@@ -382,6 +570,8 @@ export function CycleOperationForm({
           };
           next = { ...next, markets: [...next.markets, m] };
           mid = m.id;
+        } else if (!existingMkt) {
+          return prev;
         }
 
         const safeUnits = Number.isFinite(units) && units > 0
@@ -665,19 +855,8 @@ export function CycleOperationForm({
     onDone?.();
   };
 
-  const opOptions: { value: OperationKind; label: string }[] = [
-    { value: 'buy_market', label: 'ثبت بازار و خرید YT / PT یا سرمایه‌گذاری مجدد' },
-    { value: 'claim_reward', label: 'ثبت دریافت پاداش (Claim)' },
-    { value: 'sell_settle', label: 'فروش پوزیشن / تسویه سررسید' },
-    { value: 'convert_asset', label: 'تبدیل دارایی (Swap / Convert)' },
-    { value: 'cross_chain_transfer', label: 'انتقال بین شبکه‌ها (Bridge)' },
-    { value: 'internal_transfer', label: 'انتقال داخلی بین چرخه‌ها یا پروژه‌ها' },
-    { value: 'external_deposit', label: 'واریز سرمایه جدید به پرتفوی' },
-    { value: 'external_withdrawal', label: 'برداشت سرمایه از پرتفوی' },
-    { value: 'points', label: 'ثبت دستی Points و Season' },
-  ];
-
   const activeGroup = GROUP_FOR_OP[op];
+  const subOps = SUB_OPS_BY_GROUP[activeGroup];
   const liveTokenUsd =
     liveMarketData && Number.isFinite(liveMarketData.underlyingPrice)
       ? (assetType.toUpperCase() === 'PT' ? liveMarketData.ptPrice : liveMarketData.ytPrice) *
@@ -692,6 +871,20 @@ export function CycleOperationForm({
       : null;
 
   const selectedProtoInfo = PROTOCOLS[liveProtocol] ?? PROTOCOLS.pendle;
+  const selectedHeldForBuy = heldAssets.find((h) => h.assetKey === selectedLotKey);
+  const selectedHeldForMove = heldAssets.find((h) => h.assetKey === fromKey);
+
+  const buyTotalUsdPreview =
+    Number.isFinite(payAmount) && payAmount > 0 && Number.isFinite(payUsdRate) && payUsdRate > 0
+      ? payAmount * payUsdRate
+      : Number.isFinite(units) && units > 0 && Number.isFinite(unitPriceUsd) && unitPriceUsd > 0
+        ? units * unitPriceUsd
+        : null;
+
+  const claimTotalUsdPreview =
+    Number.isFinite(rewardAmount) && rewardAmount > 0 && Number.isFinite(rewardUnitPrice) && rewardUnitPrice > 0
+      ? rewardAmount * rewardUnitPrice
+      : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -726,18 +919,52 @@ export function CycleOperationForm({
         ))}
       </div>
 
-      {/* Operation Type & Date */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <SelectField
-          label="نوع عملیات"
-          value={op}
-          onChange={(v) => {
-            setOp(v);
-            setNotice(null);
-          }}
-          options={opOptions}
-        />
-        <DateField label="تاریخ عملیات" value={date} onChange={setDate} max={today()} />
+      {/* Sub-operation Pills + Plain Guide + Date */}
+      <div className="rounded-xl border border-sx-border/75 bg-sx-surface/60 p-3 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="flex flex-col gap-2 min-w-0 flex-1">
+            {subOps.length > 1 && (
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="زیرمجموعه عملیات">
+                {subOps.map((sub) => {
+                  const active = op === sub.value;
+                  return (
+                    <button
+                      key={sub.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setOp(sub.value);
+                        setNotice(null);
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
+                        active
+                          ? 'border-sx-accent bg-sx-accent/15 text-sx-accent'
+                          : 'border-sx-border bg-sx-raised/50 text-sx-muted hover:text-sx-text'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p className="text-xs text-sx-muted leading-relaxed">{OP_GUIDE[op]}</p>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-sx-muted">
+              <Link
+                href="/learn#walk-portfolio-cycle"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sx-accent/30 bg-sx-accent/10 px-2.5 py-1 text-sx-accent hover:bg-sx-accent/15 transition-colors font-medium"
+              >
+                <BookOpen size={13} aria-hidden />
+                آموزش و مثال‌های موجودی کیف پول، سرمایه جدید و لوپ نقد
+              </Link>
+              <span className="text-sx-faint">موجودی آزاد کیف پول را واریز نکنید؛ موقع خرید مستقیم «سرمایه جدید» یا «لوپ نقد» را بزنید.</span>
+            </div>
+          </div>
+          <div className="w-full sm:w-48 shrink-0">
+            <DateField label="تاریخ عملیات" value={date} onChange={setDate} max={today()} />
+          </div>
+        </div>
       </div>
 
       {op === 'buy_market' && (
@@ -887,8 +1114,8 @@ export function CycleOperationForm({
           </StepSection>
 
           {/* Step 2: Quantity, Live Price & Capital Source */}
-          <StepSection n={2} title="حجم خرید و منبع تأمین سرمایه">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <StepSection n={2} title="حجم خرید و منبع تأمین سرمایه" hint="انتخاب واضح بین سرمایه جدید و لوپ نقد">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <NumberField
                 persian
                 label={`تعداد توکن ${assetType} خریداری‌شده`}
@@ -913,36 +1140,138 @@ export function CycleOperationForm({
                 onChange={setUnitPriceUsd}
                 suffix="دلار"
               />
-              <SelectField<'external' | 'held' | 'multi' | 'unallocated'>
-                label="منبع تأمین سرمایه"
-                value={fundingMode}
-                onChange={setFundingMode}
-                options={[
-                  { value: 'external', label: 'سرمایه جدید (خارج از پرتفوی)' },
-                  { value: 'held', label: 'از دارایی‌های نگهداری‌شده / پاداش چرخه' },
-                  { value: 'multi', label: 'ترکیب چند منبع' },
-                  { value: 'unallocated', label: 'موجودی مستقل (نامشخص)' },
-                ]}
-              />
             </div>
 
-            {fundingMode === 'held' && heldAssets.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <SelectField
-                  label="انتخاب دارایی از پرتفوی"
+            {/* Full-width Visual Capital Source Cards */}
+            <div className="flex flex-col gap-2">
+              <span className="text-xs text-sx-muted">منبع تأمین سرمایه</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="radiogroup" aria-label="منبع تأمین سرمایه">
+                {(
+                  [
+                    {
+                      id: 'held',
+                      title: 'لوپ نقد (از دارایی یا پاداش پرتفوی)',
+                      desc:
+                        heldAssets.length > 0
+                          ? `چرخش مجدد از ${formatNumber(heldAssets.length, 0)} دارایی موجود بدون افزایش اصل سرمایه`
+                          : 'چرخش مجدد دارایی‌های پرتفوی بدون افزایش اصل سرمایه',
+                      badge: 'لوپ نقد',
+                      icon: <Repeat size={16} />,
+                    },
+                    {
+                      id: 'external',
+                      title: 'سرمایه جدید (خارج از پرتفوی)',
+                      desc: 'ورود نقدینگی تازه از کیف پول بیرونی (افزایش اصل سرمایه ورودی)',
+                      badge: null,
+                      icon: <Wallet size={16} />,
+                    },
+                    {
+                      id: 'multi',
+                      title: 'ترکیب چند منبع',
+                      desc: 'تأمین هم‌زمان از دارایی پرتفوی و سرمایه جدید',
+                      badge: null,
+                      icon: <Layers size={16} />,
+                    },
+                    {
+                      id: 'unallocated',
+                      title: 'موجودی مستقل',
+                      desc: 'ثبت خرید بدون اتصال به دارایی یا منبع مشخص',
+                      badge: null,
+                      icon: <Coins size={16} />,
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = fundingMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setFundingMode(opt.id);
+                        if (opt.id === 'held' && selectedHeldForBuy?.currentPriceUsd) {
+                          setPayUsdRate(Number(selectedHeldForBuy.currentPriceUsd.toFixed(6)));
+                        }
+                      }}
+                      className={`flex items-start gap-3 rounded-xl border p-3 text-right transition-all min-w-0 ${
+                        selected
+                          ? 'border-sx-accent bg-sx-accent/12 ring-1 ring-sx-accent/30 shadow-sm'
+                          : 'border-sx-border bg-sx-surface/70 hover:bg-sx-raised/70'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 grid place-items-center size-8 rounded-lg shrink-0 ${
+                          selected ? 'bg-sx-accent/20 text-sx-accent' : 'bg-sx-raised text-sx-muted'
+                        }`}
+                      >
+                        {opt.icon}
+                      </span>
+                      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs sm:text-sm font-semibold text-sx-text">{opt.title}</span>
+                          {opt.badge && <Chip tone="accent">{opt.badge}</Chip>}
+                        </div>
+                        <span className="text-[11px] text-sx-muted leading-relaxed">{opt.desc}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {fundingMode === 'held' && (
+              <div className="flex flex-col gap-3 rounded-xl border border-sx-accent/25 bg-sx-surface/50 p-3.5">
+                <HeldAssetCardPicker
+                  label="انتخاب دارایی از پرتفوی برای لوپ نقد"
+                  heldAssets={heldAssets}
                   value={selectedLotKey}
-                  onChange={setSelectedLotKey}
-                  options={heldAssets.map((h) => ({
-                    value: h.assetKey,
-                    label: `${h.asset.symbol} (${h.asset.chain}) — موجودی: ${formatNumber(h.amount, 4)}`,
-                  }))}
+                  onChange={(h) => {
+                    setSelectedLotKey(h.assetKey);
+                    if (h.currentPriceUsd !== null && Number.isFinite(h.currentPriceUsd)) {
+                      setPayUsdRate(Number(h.currentPriceUsd.toFixed(6)));
+                    }
+                  }}
+                  emptyHint="در حال حاضر دارایی نگهداری‌شده‌ای در پرتفوی ندارید. برای ایجاد لوپ نقد، ابتدا از تب «تسویه و Claim» پاداش بگیرید یا از تب «واریز» سرمایه وارد کنید."
                 />
-                <NumberField persian label="مقدار مصرف‌شده" value={payAmount} onChange={setPayAmount} />
-                <NumberField persian label="نرخ دلاری در لحظه خرید" value={payUsdRate} onChange={setPayUsdRate} suffix="دلار" />
+                {heldAssets.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <NumberField
+                      persian
+                      label="مقدار مصرف‌شده"
+                      value={payAmount}
+                      onChange={setPayAmount}
+                      suffix={selectedHeldForBuy?.asset.symbol}
+                      note={
+                        selectedHeldForBuy ? (
+                          <button
+                            type="button"
+                            className="text-sx-accent hover:underline"
+                            onClick={() => {
+                              setPayAmount(Number(selectedHeldForBuy.amount.toFixed(6)));
+                              if (selectedHeldForBuy.currentPriceUsd !== null && Number.isFinite(selectedHeldForBuy.currentPriceUsd)) {
+                                setPayUsdRate(Number(selectedHeldForBuy.currentPriceUsd.toFixed(6)));
+                              }
+                            }}
+                          >
+                            کل موجودی: <Num>{formatNumber(selectedHeldForBuy.amount, 4)}</Num>
+                          </button>
+                        ) : undefined
+                      }
+                    />
+                    <NumberField
+                      persian
+                      label="نرخ دلاری در لحظه خرید"
+                      value={payUsdRate}
+                      onChange={setPayUsdRate}
+                      suffix="دلار"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
-            {(fundingMode === 'external' || fundingMode === 'unallocated' || (fundingMode === 'held' && heldAssets.length === 0)) && (
+            {(fundingMode === 'external' || fundingMode === 'unallocated') && (
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <ChainPicker label="شبکه پرداخت" value={payChain} onChange={setPayChain} />
                 <AssetPicker
@@ -983,7 +1312,7 @@ export function CycleOperationForm({
                       value={ms.lotKey}
                       onChange={(v) => setMultiSources(multiSources.map((x, i) => (i === idx ? { ...x, lotKey: v } : x)))}
                       options={[
-                        ...heldAssets.map((h) => ({ value: h.assetKey, label: `${h.asset.symbol} (${h.asset.chain})` })),
+                        ...heldAssets.map((h) => ({ value: h.assetKey, label: `${h.asset.symbol} (${chainFa(h.asset.chain)})` })),
                         { value: '__ext__', label: 'سرمایه جدید خارجی' },
                       ]}
                     />
@@ -1071,16 +1400,37 @@ export function CycleOperationForm({
           </div>
           {rewardPriceLabel && <p className="text-xs text-sx-muted">منبع قیمت: {rewardPriceLabel}</p>}
 
-          <SelectField<'hold' | 'convert' | 'split'>
-            label="اقدام پس از Claim"
-            value={claimPostAction}
-            onChange={setClaimPostAction}
-            options={[
-              { value: 'hold', label: 'نگهداری کامل در پرتفوی' },
-              { value: 'convert', label: 'تبدیل کامل به دارایی دیگر' },
-              { value: 'split', label: 'تقسیم (بخشی نگهداری + بخشی تبدیل)' },
-            ]}
-          />
+          <div className="flex flex-col gap-2">
+            <span className="text-xs text-sx-muted">اقدام پس از دریافت پاداش</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="اقدام پس از Claim">
+              {(
+                [
+                  { id: 'hold', title: 'نگهداری در پرتفوی', desc: 'آماده استفاده در لوپ نقد خرید بعدی' },
+                  { id: 'convert', title: 'تبدیل کامل به توکن دیگر', desc: 'تبدیل فوری به استیبل‌کوین یا دارایی هدف' },
+                  { id: 'split', title: 'تقسیم پاداش', desc: 'بخشی نگهداری + بخشی تبدیل هم‌زمان' },
+                ] as const
+              ).map((act) => {
+                const selected = claimPostAction === act.id;
+                return (
+                  <button
+                    key={act.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setClaimPostAction(act.id)}
+                    className={`rounded-xl border p-3 text-right transition-all ${
+                      selected
+                        ? 'border-sx-accent bg-sx-accent/12 ring-1 ring-sx-accent/30'
+                        : 'border-sx-border bg-sx-surface/70 hover:bg-sx-raised/70'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-sx-text">{act.title}</div>
+                    <div className="text-[11px] text-sx-muted mt-0.5">{act.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {claimPostAction === 'convert' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <ChainPicker label="شبکه مقصد" value={toChain} onChange={setToChain} />
@@ -1113,19 +1463,47 @@ export function CycleOperationForm({
       )}
 
       {(op === 'convert_asset' || op === 'cross_chain_transfer' || op === 'external_withdrawal' || op === 'internal_transfer') && (
-        <StepSection n={1} title="جزئیات انتقال یا تبدیل">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <SelectField
-              label="دارایی مبدأ از پرتفوی"
-              value={fromKey}
-              onChange={setFromKey}
-              options={heldAssets.map((h) => ({
-                value: h.assetKey,
-                label: `${h.asset.symbol} (${h.asset.chain}) — موجودی: ${formatNumber(h.amount, 4)}`,
-              }))}
-            />
-            <NumberField persian label="مقدار مبدأ" value={fromAmt} onChange={setFromAmt} />
-          </div>
+        <StepSection n={1} title="انتخاب دارایی مبدأ و جزئیات انتقال">
+          <HeldAssetCardPicker
+            label="دارایی مبدأ از پرتفوی"
+            heldAssets={heldAssets}
+            value={fromKey}
+            onChange={(h) => {
+              setFromKey(h.assetKey);
+              if (Number.isFinite(fromAmt) && fromAmt > 0 && h.currentPriceUsd !== null && Number.isFinite(h.currentPriceUsd)) {
+                setUsdTotal(Number((fromAmt * h.currentPriceUsd).toFixed(2)));
+              }
+            }}
+          />
+          {heldAssets.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <NumberField
+                persian
+                label="مقدار مبدأ"
+                value={fromAmt}
+                onChange={setFromAmt}
+                suffix={selectedHeldForMove?.asset.symbol}
+                note={
+                  selectedHeldForMove ? (
+                    <button
+                      type="button"
+                      className="text-sx-accent hover:underline"
+                      onClick={() => {
+                        const maxAmt = Number(selectedHeldForMove.amount.toFixed(6));
+                        setFromAmt(maxAmt);
+                        if (selectedHeldForMove.currentPriceUsd !== null && Number.isFinite(selectedHeldForMove.currentPriceUsd)) {
+                          setUsdTotal(Number((maxAmt * selectedHeldForMove.currentPriceUsd).toFixed(2)));
+                        }
+                      }}
+                    >
+                      کل موجودی: <Num>{formatNumber(selectedHeldForMove.amount, 4)}</Num>
+                    </button>
+                  ) : undefined
+                }
+              />
+              <NumberField persian label="ارزش کل دلاری معامله در لحظه انجام" value={usdTotal} onChange={setUsdTotal} suffix="دلار" />
+            </div>
+          )}
           {(op === 'convert_asset' || op === 'cross_chain_transfer') && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <ChainPicker label="شبکه مقصد" value={toChain} onChange={setToChain} />
@@ -1158,7 +1536,6 @@ export function CycleOperationForm({
               />
             </div>
           )}
-          <NumberField persian label="ارزش کل دلاری معامله در لحظه انجام" value={usdTotal} onChange={setUsdTotal} suffix="دلار" />
         </StepSection>
       )}
 
@@ -1346,6 +1723,79 @@ export function CycleOperationForm({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Live Cash Loop & Capital Impact Preview */}
+      {op !== 'points' && (
+        <div className="rounded-xl border border-sx-accent/30 bg-sx-accent/6 p-3.5 flex flex-col gap-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-semibold text-sx-text flex items-center gap-1.5">
+              <Repeat size={14} className="text-sx-accent" aria-hidden />
+              پیش‌نمایش جریان نقد و اثر بر سرمایه
+            </span>
+            {op === 'buy_market' && buyTotalUsdPreview !== null && (
+              <strong className="text-sx-accent num">{formatDollar(buyTotalUsdPreview, 2)}</strong>
+            )}
+            {op === 'claim_reward' && claimTotalUsdPreview !== null && (
+              <strong className="text-sx-green num">+{formatDollar(claimTotalUsdPreview, 2)}</strong>
+            )}
+            {(op === 'convert_asset' || op === 'cross_chain_transfer' || op === 'external_deposit' || op === 'external_withdrawal' || op === 'sell_settle') &&
+              Number.isFinite(usdTotal) &&
+              usdTotal > 0 && <strong className="text-sx-accent num">{formatDollar(usdTotal, 2)}</strong>}
+          </div>
+          <p className="text-sx-muted leading-relaxed">
+            {op === 'buy_market' && fundingMode === 'held' && (
+              <>
+                <strong className="text-sx-text">لوپ نقد:</strong>{' '}
+                {selectedHeldForBuy
+                  ? `از موجودی ${selectedHeldForBuy.asset.symbol} (${chainFa(selectedHeldForBuy.asset.chain)}) در پرتفوی کسر و وارد بازار ${newMarketName || assetType} می‌شود؛ اصل سرمایه ورودی تغییر نمی‌کند.`
+                  : 'دارایی انتخاب‌شده از پرتفوی به بازار منتقل می‌شود؛ اصل سرمایه ورودی تغییر نمی‌کند.'}
+              </>
+            )}
+            {op === 'buy_market' && fundingMode === 'external' && (
+              <>
+                <strong className="text-sx-text">ورود سرمایه جدید:</strong> با {payToken} ({chainFa(payChain)}) وارد بازار{' '}
+                {newMarketName || assetType} می‌شود و به «اصل سرمایه ورودی» پرتفوی اضافه می‌گردد.
+              </>
+            )}
+            {op === 'buy_market' && fundingMode === 'multi' && (
+              <>ترکیبی از دارایی پرتفوی (لوپ نقد) و سرمایه جدید به بازار {newMarketName || assetType} وارد می‌شود.</>
+            )}
+            {op === 'buy_market' && fundingMode === 'unallocated' && (
+              <>ثبت ورود به بازار {newMarketName || assetType} بدون اتصال به منبع مشخص.</>
+            )}
+            {op === 'claim_reward' && claimPostAction === 'hold' && (
+              <>پاداش دریافتی به موجودی پرتفوی اضافه می‌شود تا بتوانید در خرید بعدی با «لوپ نقد» دوباره وارد بازار کنید.</>
+            )}
+            {op === 'claim_reward' && claimPostAction !== 'hold' && (
+              <>پاداش دریافتی ثبت و هم‌زمان به {toToken || splitConvertToToken} تبدیل می‌شود تا آماده لوپ نقد باشد.</>
+            )}
+            {op === 'convert_asset' && (
+              <>
+                {selectedHeldForMove ? `${selectedHeldForMove.asset.symbol}` : 'دارایی مبدأ'} از پرتفوی کسر و{' '}
+                {toToken || 'دارایی مقصد'} به موجودی پرتفوی اضافه می‌شود (آماده لوپ نقد).
+              </>
+            )}
+            {op === 'cross_chain_transfer' && (
+              <>
+                دارایی از {selectedHeldForMove ? chainFa(selectedHeldForMove.asset.chain) : 'شبکه مبدأ'} به{' '}
+                {chainFa(toChain)} منتقل می‌شود.
+              </>
+            )}
+            {op === 'external_deposit' && (
+              <>واریز سرمایه جدید به موجودی پرتفوی اضافه می‌شود و اصل سرمایه ورودی را افزایش می‌دهد.</>
+            )}
+            {op === 'external_withdrawal' && (
+              <>دارایی انتخاب‌شده از موجودی پرتفوی خارج می‌شود.</>
+            )}
+            {op === 'sell_settle' && (
+              <>پوزیشن تسویه یا فروخته می‌شود و دارایی دریافتی برای چرخش مجدد به پرتفوی برمی‌گردد.</>
+            )}
+            {op === 'internal_transfer' && (
+              <>جابه‌جایی داخلی بین چرخه‌ها یا پروژه‌ها بدون تغییر در کل سرمایه پرتفوی.</>
+            )}
+          </p>
         </div>
       )}
 

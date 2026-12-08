@@ -12,9 +12,11 @@ import {
   Layers,
   Pencil,
   Plus,
+  Repeat,
   RotateCcw,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import type { CapitalCycleState, CycleMarket, FinancialEvent, PricingStatus } from '../../types/cycle';
 import type { Position } from '../../types/position';
@@ -39,7 +41,7 @@ import { DateField, NumberField, SelectField } from '../ui/field';
 import { Num } from '../ui/num';
 import { TokenLogo } from '../ui/token-logo';
 import { btn, Chip, Panel, Pnl, Segmented, Stat, StatGrid, Usd } from './parts';
-import { CycleOperationForm, type OperationKind } from './CycleForms';
+import type { OperationKind } from './CycleForms';
 import { INVESTMENT_GOALS } from './CyclePickers';
 import { EditPositionModal } from './EditPositionModal';
 import { MaturitySettlementModal } from './MaturitySettlementModal';
@@ -54,6 +56,7 @@ interface Props {
   views?: PositionView[];
   onSavePosition?: (p: Position) => void;
   onRemovePosition?: (id: string) => void;
+  onOpenOperations?: (kind?: OperationKind) => void;
 }
 
 export function CycleWorkspace({
@@ -64,6 +67,7 @@ export function CycleWorkspace({
   views = [],
   onSavePosition,
   onRemovePosition,
+  onOpenOperations,
 }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [filters, setFilters] = useState<PortfolioFilters>({
@@ -78,7 +82,6 @@ export function CycleWorkspace({
   const [showFilters, setShowFilters] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<FinancialEvent | null>(null);
-  const [opKind, setOpKind] = useState<OperationKind>('buy_market');
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
   const [manualPriceVal, setManualPriceVal] = useState(NaN);
   const [editingMarketId, setEditingMarketId] = useState<string | null>(null);
@@ -89,7 +92,7 @@ export function CycleWorkspace({
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const [confirmDeleteMarketId, setConfirmDeleteMarketId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
-  const [timelineDesc, setTimelineDesc] = useState(true);
+  const [timelineDesc, setTimelineDesc] = useState(false);
   const [fetchedPrices, setFetchedPrices] = useState<Record<string, { priceUsd: number; at: string; source: PricingStatus }>>({});
 
   const mergedCycleData = useMemo(
@@ -419,7 +422,7 @@ export function CycleWorkspace({
               <Stat label="ارزش YT فعال">
                 {ytSummary.activeYtValueUsd === null ? '—' : <Usd x={ytSummary.activeYtValueUsd} />}
               </Stat>
-              <Stat label="سرمایه ورودی خالص">
+              <Stat label="اصل سرمایه ورودی">
                 <Usd x={summary.totalNewCapitalUsd > 0 ? summary.totalNewCapitalUsd : ytSummary.totalAllocatedCapitalUsd} />
               </Stat>
               <Stat label="سود و زیان خالص YT">
@@ -489,6 +492,7 @@ export function CycleWorkspace({
                 const projMarkets = computed.marketReports.filter((mr) => mr.market.projectId === pr.project.id);
                 let projPnl: number | null = 0;
                 let projCost = 0;
+                let projExternalCost = 0;
                 for (const mr of projMarkets) {
                   const lv =
                     (mr.market.legacyPositionId ? views.find((v) => v.p.id === mr.market.legacyPositionId) : undefined) ??
@@ -497,8 +501,17 @@ export function CycleWorkspace({
                   if (mPnl === null) projPnl = null;
                   else if (projPnl !== null) projPnl += mPnl;
                   projCost += lv && Number.isFinite(lv.v.investedUsd) ? Math.max(0, lv.v.investedUsd) : mr.initialCapitalUsd;
+                  const mktEvs = computed.activeEvents.filter((e) => e.marketId === mr.market.id);
+                  const extForMkt = mktEvs.reduce((s, e) => {
+                    if (e.type !== 'buy_yt' && e.type !== 'rebuy_yt' && e.type !== 'reinvest_market') return s;
+                    if (e.sourceAllocations && e.sourceAllocations.length > 0) {
+                      return s + e.sourceAllocations.filter((a) => a.sourceType === 'external').reduce((a, x) => a + (x.usdValueAtUse ?? 0), 0);
+                    }
+                    return e.type === 'reinvest_market' ? s : s + (e.usdValueAtTime ?? 0);
+                  }, 0);
+                  projExternalCost += extForMkt > 0 ? extForMkt : (lv && Number.isFinite(lv.v.investedUsd) ? Math.max(0, lv.v.investedUsd) : mr.initialCapitalUsd);
                 }
-                const projRoi = projPnl !== null && projCost > 0 ? (projPnl / projCost) * 100 : null;
+                const projRoi = projPnl !== null && projExternalCost > 0 ? (projPnl / projExternalCost) * 100 : (projPnl !== null && projCost > 0 ? (projPnl / projCost) * 100 : null);
                 const isSelected = selectedProjectId === pr.project.id;
                 return (
                   <button
@@ -526,8 +539,8 @@ export function CycleWorkspace({
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
-                        <span className="text-sx-muted block mb-0.5">سرمایه تخصیصی</span>
-                        <span className="font-medium text-sx-text"><Usd x={projCost} /></span>
+                        <span className="text-sx-muted block mb-0.5">اصل سرمایه ورودی</span>
+                        <span className="font-medium text-sx-text"><Usd x={projExternalCost} /></span>
                       </div>
                       <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
                         <span className="text-sx-muted block mb-0.5">پاداش Claim شده</span>
@@ -773,26 +786,142 @@ export function CycleWorkspace({
             </div>
           ) : (
             (() => {
-              const ordered = timelineDesc ? [...computed.activeEvents].reverse() : computed.activeEvents;
-              const groups: { dateLabel: string; items: FinancialEvent[] }[] = [];
-              for (const ev of ordered) {
-                const label = formatDate(ev.at);
+              const totalChrono = computed.activeEvents.length;
+              const indexed = computed.activeEvents.map((ev, i) => ({ ev, stepNum: i + 1 }));
+              const ordered = timelineDesc ? [...indexed].reverse() : indexed;
+
+              const groups: { dateLabel: string; items: { ev: FinancialEvent; stepNum: number }[] }[] = [];
+              for (const item of ordered) {
+                const label = formatDate(item.ev.at);
                 const last = groups[groups.length - 1];
-                if (last && last.dateLabel === label) last.items.push(ev);
-                else groups.push({ dateLabel: label, items: [ev] });
+                if (last && last.dateLabel === label) last.items.push(item);
+                else groups.push({ dateLabel: label, items: [item] });
               }
-              const badgeTone = (type: FinancialEvent['type']): 'accent' | 'warning' | 'muted' => {
-                if (type === 'claim_reward' || type === 'settlement' || type === 'external_deposit') return 'accent';
-                if (type === 'sell_position' || type === 'external_withdrawal' || type === 'pay_fee') return 'warning';
-                return 'muted';
+
+              const claimedTotalUsd = computed.activeEvents
+                .filter((e) => e.type === 'claim_reward' && e.usdValueAtTime !== null)
+                .reduce((s, e) => s + (e.usdValueAtTime ?? 0), 0);
+              const loopedTotalUsd = computed.activeEvents
+                .filter(
+                  (e) =>
+                    (e.type === 'reinvest_market' ||
+                      ((e.type === 'buy_yt' || e.type === 'rebuy_yt') &&
+                        e.sourceAllocations?.some((a) => a.sourceType === 'lot'))) &&
+                    e.usdValueAtTime !== null,
+                )
+                .reduce((s, e) => s + (e.usdValueAtTime ?? 0), 0);
+
+              const flowMeta = (ev: FinancialEvent): {
+                label: string;
+                tone: 'accent' | 'warning' | 'muted' | 'success';
+                dotClass: string;
+              } => {
+                const isLotBuy =
+                  ev.type === 'reinvest_market' ||
+                  ((ev.type === 'buy_yt' || ev.type === 'rebuy_yt') &&
+                    Boolean(ev.sourceAllocations?.some((a) => a.sourceType === 'lot')));
+                if (ev.type === 'claim_reward') {
+                  return {
+                    label: 'پاداش دریافت‌شده · آماده لوپ نقد',
+                    tone: 'success',
+                    dotClass: 'bg-sx-green text-black',
+                  };
+                }
+                if (isLotBuy) {
+                  return {
+                    label: 'لوپ نقد · ورود با دارایی پرتفوی',
+                    tone: 'accent',
+                    dotClass: 'bg-sx-accent text-black',
+                  };
+                }
+                if (ev.type === 'external_deposit') {
+                  return {
+                    label: 'ورود سرمایه جدید',
+                    tone: 'success',
+                    dotClass: 'bg-sx-green text-black',
+                  };
+                }
+                if (ev.type === 'buy_yt' || ev.type === 'rebuy_yt') {
+                  return {
+                    label: 'خرید با سرمایه جدید',
+                    tone: 'muted',
+                    dotClass: 'bg-sx-raised text-sx-text border border-sx-border',
+                  };
+                }
+                if (ev.type === 'settlement' || ev.type === 'sell_position') {
+                  return {
+                    label: 'تسویه / بازگشت به پرتفوی',
+                    tone: 'accent',
+                    dotClass: 'bg-sx-accent text-black',
+                  };
+                }
+                if (ev.type === 'external_withdrawal' || ev.type === 'pay_fee') {
+                  return {
+                    label: 'خروج سرمایه / کارمزد',
+                    tone: 'warning',
+                    dotClass: 'bg-sx-orange text-black',
+                  };
+                }
+                return {
+                  label: 'جابه‌جایی / تبدیل دارایی',
+                  tone: 'muted',
+                  dotClass: 'bg-sx-raised text-sx-text border border-sx-border',
+                };
               };
+
               return (
                 <div className="flex flex-col gap-4">
+                  {/* Capital Flow Summary Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Wallet size={12} className="text-sx-accent" aria-hidden /> سرمایه جدید ورودی
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-text">
+                        <Usd x={summary.totalNewCapitalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Sparkles size={12} className="text-sx-green" aria-hidden /> پاداش‌های Claim شده
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-green">
+                        <Usd x={claimedTotalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-accent/30 bg-sx-accent/8 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Repeat size={12} className="text-sx-accent" aria-hidden /> چرخش در لوپ نقد
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-accent">
+                        <Usd x={loopedTotalUsd} />
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                      <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                        <Coins size={12} className="text-sx-muted" aria-hidden /> آماده چرخش در پرتفوی
+                      </span>
+                      <div className="mt-1 text-sm font-semibold text-sx-text">
+                        {summary.heldAssetsValueUsd === null ? '—' : <Usd x={summary.heldAssetsValueUsd} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Order Switcher */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sx-border bg-sx-raised/30 px-3.5 py-2.5">
                     <span className="text-xs text-sx-muted">
-                      مجموع <strong className="text-sx-text"><Num>{formatNumber(computed.activeEvents.length, 0)}</Num></strong> رویداد ثبت‌شده
+                      مسیر گام‌به‌گام <strong className="text-sx-text"><Num>{formatNumber(totalChrono, 0)}</Num></strong> رویداد ثبت‌شده
                     </span>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTimelineDesc(false)}
+                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                          !timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
+                        }`}
+                      >
+                        ترتیب زمانی (قدم به قدم)
+                      </button>
                       <button
                         type="button"
                         onClick={() => setTimelineDesc(true)}
@@ -801,15 +930,6 @@ export function CycleWorkspace({
                         }`}
                       >
                         جدیدترین اول
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTimelineDesc(false)}
-                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                          !timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
-                        }`}
-                      >
-                        ترتیب زمانی
                       </button>
                     </div>
                   </div>
@@ -822,16 +942,22 @@ export function CycleWorkspace({
                         </span>
                         <div className="h-px flex-1 bg-sx-border/60" aria-hidden />
                       </div>
-                      <ol className="relative border-r border-sx-border pr-4 flex flex-col gap-2.5">
-                        {grp.items.map((ev) => {
+                      <ol className="relative border-r border-sx-border pr-6 flex flex-col gap-2.5">
+                        {grp.items.map(({ ev, stepNum }) => {
                           const mkt = ev.marketId ? mergedCycleData.markets.find((m) => m.id === ev.marketId) : undefined;
                           const proj = ev.projectId ? mergedCycleData.projects.find((p) => p.id === ev.projectId) : undefined;
                           const proto = (mkt?.protocol || proj?.protocol || 'pendle') as ProtocolId;
                           const isExpanded = selectedEvent?.id === ev.id;
                           const isConfirmingDel = confirmDeleteEventId === ev.id;
+                          const meta = flowMeta(ev);
                           return (
                             <li key={ev.id} className="relative">
-                              <span className="absolute -right-[21px] top-4 size-2.5 rounded-full bg-sx-accent ring-4 ring-sx-surface" aria-hidden />
+                              <span
+                                className={`absolute -right-[35px] top-3.5 grid place-items-center size-5 rounded-full text-[11px] font-bold ring-4 ring-sx-surface num ${meta.dotClass}`}
+                                aria-label={`مرحله ${stepNum}`}
+                              >
+                                {formatNumber(stepNum, 0)}
+                              </span>
                               <div className="rounded-xl border border-sx-border bg-sx-surface hover:bg-sx-raised/35 transition-colors overflow-hidden">
                                 <button
                                   type="button"
@@ -839,15 +965,21 @@ export function CycleWorkspace({
                                   className="w-full text-right p-3.5 flex flex-wrap items-center justify-between gap-3"
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0">
-                                    <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={24} />
+                                    <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={26} />
                                     <div className="flex flex-col gap-1 min-w-0">
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-medium text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
-                                        {mkt && <Chip tone={badgeTone(ev.type)}>{mkt.name}</Chip>}
+                                        <span className="font-semibold text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
+                                        <Chip tone={meta.tone}>{meta.label}</Chip>
+                                        {mkt && <Chip tone="muted">{mkt.name}</Chip>}
                                         {ev.cycleId && <Chip tone="accent">{cycleName(ev.cycleId)}</Chip>}
                                         {ev.investmentGoal && <Chip tone="muted">{goalLabel(ev.investmentGoal)}</Chip>}
                                       </div>
-                                      <span className="text-[11px] text-sx-muted">{formatDateTime(ev.at)}</span>
+                                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-sx-muted">
+                                        <span>{formatDateTime(ev.at)}</span>
+                                        {ev.marketUnits && ev.marketUnits > 0 ? (
+                                          <span>· <Num>{formatNumber(ev.marketUnits, 2)}</Num> واحد {mkt?.assetType ?? 'YT'}</span>
+                                        ) : null}
+                                      </div>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-3 text-sm shrink-0">
@@ -875,7 +1007,7 @@ export function CycleWorkspace({
                                           منابع تأمین:{' '}
                                           {ev.sourceAllocations.map((sa, idx) => (
                                             <span key={idx} className="inline-block ml-2">
-                                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
+                                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی (لوپ نقد)' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
                                             </span>
                                           ))}
                                         </div>
@@ -1036,35 +1168,42 @@ export function CycleWorkspace({
       )}
 
       {tab === 'operations' && (
-        <div className="flex flex-col gap-6">
-          <CycleOperationForm state={mergedCycleData} heldAssets={computed.heldAssets} onSaveState={saveCycleData} initialOp={opKind} />
-
-          {mergedCycleData.events.length > 0 && (
-            <div className="flex flex-col gap-3 border-t border-sx-border pt-4">
-              <h3 className="text-sm font-medium text-sx-muted">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
-              <div className="flex flex-col divide-y divide-sx-border text-xs">
-                {[...mergedCycleData.events].reverse().map((ev) => {
-                  const isReversed = computed.reversedEventIds.has(ev.id);
-                  return (
-                    <div key={ev.id} className={`py-2.5 flex flex-wrap items-center justify-between gap-2 ${isReversed ? 'opacity-45 line-through' : ''}`}>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-medium text-sx-text">
-                          {CYCLE_EVENT_FA[ev.type]} {ev.marketId ? `· ${marketName(ev.marketId)}` : ''}
-                        </span>
-                        <span className="text-sx-muted">{formatDateTime(ev.at)}</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <span className="text-sx-orange">بدون قیمت</span>}
-                        {!isReversed && ev.type !== 'reversal_adjustment' && !ev.legacyEventId && (
-                          <button type="button" onClick={() => reverseEvent(ev)} className={btn.ghost} title="ثبت برگشت تراکنش">
-                            <RotateCcw size={13} aria-hidden /> برگشت
-                          </button>
-                        )}
-                      </div>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-sx-muted">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
+            {onOpenOperations && (
+              <button type="button" className={`${btn.secondary} !min-h-9 !text-xs`} onClick={() => onOpenOperations('buy_market')}>
+                <Plus size={14} aria-hidden /> ثبت عملیات جدید
+              </button>
+            )}
+          </div>
+          {mergedCycleData.events.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <p className="text-sm text-sx-muted">رویدادی در دفتر کل ثبت نشده است؛ از دکمه «ثبت عملیات» بالای صفحه شروع کنید.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-sx-border text-xs">
+              {[...mergedCycleData.events].reverse().map((ev) => {
+                const isReversed = computed.reversedEventIds.has(ev.id);
+                return (
+                  <div key={ev.id} className={`py-2.5 flex flex-wrap items-center justify-between gap-2 ${isReversed ? 'opacity-45 line-through' : ''}`}>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-medium text-sx-text">
+                        {CYCLE_EVENT_FA[ev.type]} {ev.marketId ? `· ${marketName(ev.marketId)}` : ''}
+                      </span>
+                      <span className="text-sx-muted">{formatDateTime(ev.at)}</span>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="flex items-center gap-3">
+                      {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <span className="text-sx-orange">بدون قیمت</span>}
+                      {!isReversed && ev.type !== 'reversal_adjustment' && !ev.legacyEventId && (
+                        <button type="button" onClick={() => reverseEvent(ev)} className={btn.ghost} title="ثبت برگشت تراکنش">
+                          <RotateCcw size={13} aria-hidden /> برگشت
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1077,16 +1216,15 @@ export function CycleWorkspace({
               <Sparkles size={15} className="text-sx-accent" />
               مجموع کل Points: <strong className="text-sx-text"><Num>{formatNumber(computed.totalPoints, 0)}</Num></strong>
             </div>
-            <button
-              type="button"
-              className={btn.secondary}
-              onClick={() => {
-                setOpKind('points');
-                setTab('operations');
-              }}
-            >
-              <Plus size={14} /> افزودن فصل / Points
-            </button>
+            {onOpenOperations && (
+              <button
+                type="button"
+                className={btn.secondary}
+                onClick={() => onOpenOperations('points')}
+              >
+                <Plus size={14} /> افزودن فصل / Points
+              </button>
+            )}
           </div>
 
           {mergedCycleData.pointsSeasons.length === 0 ? (
