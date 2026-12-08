@@ -92,6 +92,7 @@ export function CycleWorkspace({
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const [confirmDeleteMarketId, setConfirmDeleteMarketId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<'active' | 'all' | 'reversed'>('active');
   const [timelineDesc, setTimelineDesc] = useState(false);
   const [fetchedPrices, setFetchedPrices] = useState<Record<string, { priceUsd: number; at: string; source: PricingStatus }>>({});
 
@@ -250,8 +251,8 @@ export function CycleWorkspace({
       cycleId: ev.cycleId,
       projectId: ev.projectId,
       marketId: ev.marketId,
-      usdValueAtTime: null,
-      pricingStatus: 'manual',
+      usdValueAtTime: ev.usdValueAtTime,
+      pricingStatus: ev.pricingStatus,
       fees: [],
       reversedEventId: ev.id,
       note: `برگشت رویداد ${CYCLE_EVENT_FA[ev.type]}`,
@@ -1169,43 +1170,216 @@ export function CycleWorkspace({
 
       {tab === 'operations' && (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-medium text-sx-muted">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
-            {onOpenOperations && (
-              <button type="button" className={`${btn.secondary} !min-h-9 !text-xs`} onClick={() => onOpenOperations('buy_market')}>
-                <Plus size={14} aria-hidden /> ثبت عملیات جدید
-              </button>
-            )}
-          </div>
-          {mergedCycleData.events.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
-              <p className="text-sm text-sx-muted">رویدادی در دفتر کل ثبت نشده است؛ از دکمه «ثبت عملیات» بالای صفحه شروع کنید.</p>
-            </div>
-          ) : (
-            <div className="flex flex-col divide-y divide-sx-border text-xs">
-              {[...mergedCycleData.events].reverse().map((ev) => {
-                const isReversed = computed.reversedEventIds.has(ev.id);
-                return (
-                  <div key={ev.id} className={`py-2.5 flex flex-wrap items-center justify-between gap-2 ${isReversed ? 'opacity-45 line-through' : ''}`}>
-                    <div className="flex flex-col gap-0.5">
-                      <span className="font-medium text-sx-text">
-                        {CYCLE_EVENT_FA[ev.type]} {ev.marketId ? `· ${marketName(ev.marketId)}` : ''}
+          {(() => {
+            const allReversed = [...mergedCycleData.events].reverse();
+            const isRowReversedOrAudit = (ev: FinancialEvent) =>
+              computed.reversedEventIds.has(ev.id) || ev.type === 'reversal_adjustment';
+            const activeLedgerRows = allReversed.filter((ev) => !isRowReversedOrAudit(ev));
+            const reversedLedgerRows = allReversed.filter((ev) => isRowReversedOrAudit(ev));
+            const visibleRows =
+              ledgerFilter === 'active'
+                ? activeLedgerRows
+                : ledgerFilter === 'reversed'
+                  ? reversedLedgerRows
+                  : allReversed;
+            const cashLoopRows = activeLedgerRows.filter(
+              (ev) =>
+                ev.type === 'reinvest_market' ||
+                ((ev.type === 'buy_yt' || ev.type === 'rebuy_yt') &&
+                  Boolean(ev.sourceAllocations?.some((a) => a.sourceType === 'lot'))),
+            );
+            const cashLoopUsd = cashLoopRows.reduce((s, e) => s + (e.usdValueAtTime ?? 0), 0);
+
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-sx-text">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
+                    <p className="text-[11px] text-sx-muted mt-0.5">
+                      ثبت عملیات جدید فقط از دکمهٔ «ثبت عملیات» بالای صفحه انجام می‌شود تا تکراری ثبت نشود.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-xl border border-sx-border bg-sx-raised/40 p-1 text-xs" role="tablist" aria-label="فیلتر وضعیت دفتر کل">
+                    {(
+                      [
+                        { id: 'active', label: `فعال (${formatNumber(activeLedgerRows.length, 0)})` },
+                        { id: 'reversed', label: `برگشت‌خورده (${formatNumber(reversedLedgerRows.length, 0)})` },
+                        { id: 'all', label: `همه (${formatNumber(allReversed.length, 0)})` },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={ledgerFilter === opt.id}
+                        onClick={() => setLedgerFilter(opt.id)}
+                        className={`rounded-lg px-2.5 py-1 transition-colors ${
+                          ledgerFilter === opt.id
+                            ? 'bg-sx-accent text-sx-ink font-semibold'
+                            : 'text-sx-muted hover:text-sx-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Cash Loop & Audit Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                    <span className="text-[11px] text-sx-muted block">رویدادهای معتبر فعال</span>
+                    <strong className="text-sm text-sx-text mt-0.5 block">
+                      <Num>{formatNumber(activeLedgerRows.length, 0)}</Num> تراکنش
+                    </strong>
+                  </div>
+                  <div className="rounded-xl border border-sx-accent/35 bg-sx-accent/8 px-3.5 py-2.5">
+                    <span className="text-[11px] text-sx-muted flex items-center gap-1">
+                      <Repeat size={12} className="text-sx-accent" aria-hidden /> لوپ نقد ثبت‌شده در دفتر کل
+                    </span>
+                    <div className="flex items-baseline justify-between gap-2 mt-0.5">
+                      <strong className="text-sm text-sx-accent"><Usd x={cashLoopUsd} /></strong>
+                      <span className="text-[11px] text-sx-muted">
+                        <Num>{formatNumber(cashLoopRows.length, 0)}</Num> چرخش
                       </span>
-                      <span className="text-sx-muted">{formatDateTime(ev.at)}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <span className="text-sx-orange">بدون قیمت</span>}
-                      {!isReversed && ev.type !== 'reversal_adjustment' && !ev.legacyEventId && (
-                        <button type="button" onClick={() => reverseEvent(ev)} className={btn.ghost} title="ثبت برگشت تراکنش">
-                          <RotateCcw size={13} aria-hidden /> برگشت
-                        </button>
-                      )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="rounded-xl border border-sx-border/80 bg-sx-raised/30 px-3.5 py-2.5">
+                    <span className="text-[11px] text-sx-muted block">موارد برگشت‌خورده / ابطال‌شده</span>
+                    <strong className="text-sm text-sx-text mt-0.5 block">
+                      <Num>{formatNumber(reversedLedgerRows.length, 0)}</Num> ردیف (به‌صورت پیش‌فرض مخفی)
+                    </strong>
+                  </div>
+                </div>
+
+                {visibleRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2 text-center">
+                    <p className="text-sm text-sx-muted">
+                      {mergedCycleData.events.length === 0
+                        ? 'رویدادی در دفتر کل ثبت نشده است؛ از دکمه «ثبت عملیات» بالای صفحه شروع کنید.'
+                        : 'ردیفی در این فیلتر وجود ندارد.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {visibleRows.map((ev) => {
+                      const isReversed = computed.reversedEventIds.has(ev.id);
+                      const isAuditReversal = ev.type === 'reversal_adjustment';
+                      const isCashLoop =
+                        ev.type === 'reinvest_market' ||
+                        ((ev.type === 'buy_yt' || ev.type === 'rebuy_yt') &&
+                          Boolean(ev.sourceAllocations?.some((a) => a.sourceType === 'lot')));
+                      const isConfirmingDel = confirmDeleteEventId === ev.id;
+                      const mkt = ev.marketId ? mergedCycleData.markets.find((m) => m.id === ev.marketId) : undefined;
+                      const proj = ev.projectId ? mergedCycleData.projects.find((p) => p.id === ev.projectId) : undefined;
+                      const proto = (mkt?.protocol || proj?.protocol || 'pendle') as ProtocolId;
+
+                      return (
+                        <div
+                          key={ev.id}
+                          className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                            isReversed || isAuditReversal
+                              ? 'border-sx-border/60 bg-sx-raised/20 opacity-75'
+                              : isCashLoop
+                                ? 'border-sx-accent/35 bg-sx-accent/[0.04]'
+                                : 'border-sx-border bg-sx-surface hover:bg-sx-raised/30'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={24} />
+                            <div className="flex flex-col gap-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-xs sm:text-sm text-sx-text">
+                                  {CYCLE_EVENT_FA[ev.type]}
+                                </span>
+                                {ev.marketId && <Chip tone="muted">{marketName(ev.marketId)}</Chip>}
+                                {isCashLoop && !isReversed && <Chip tone="accent">لوپ نقد</Chip>}
+                                {ev.type === 'claim_reward' && !isReversed && <Chip tone="success">پاداش</Chip>}
+                                {isReversed && <Chip tone="warning">برگشت‌خورده</Chip>}
+                                {isAuditReversal && <Chip tone="muted">سند اصلاح</Chip>}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-sx-muted">
+                                <span>{formatDateTime(ev.at)}</span>
+                                {ev.note && <span>· {ev.note}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 text-xs shrink-0">
+                            {ev.fromAsset && ev.fromAmount ? (
+                              <span className="text-sx-red font-medium" dir="ltr">
+                                −<Num>{formatToken(ev.fromAmount, ev.fromAsset.symbol, 4)}</Num>
+                              </span>
+                            ) : null}
+                            {ev.toAsset && ev.toAmount ? (
+                              <span className="text-sx-green font-medium" dir="ltr">
+                                +<Num>{formatToken(ev.toAmount, ev.toAsset.symbol, 4)}</Num>
+                              </span>
+                            ) : null}
+                            <div className="font-medium text-sx-text">
+                              {ev.usdValueAtTime !== null ? (
+                                <Usd x={ev.usdValueAtTime} />
+                              ) : (
+                                <Chip tone="muted">بدون مبلغ دلاری</Chip>
+                              )}
+                            </div>
+
+                            {!isReversed && !isAuditReversal && !ev.legacyEventId && (
+                              <button
+                                type="button"
+                                onClick={() => reverseEvent(ev)}
+                                className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
+                                title="ثبت سند برگشت (حفظ سابقه حسابرسی)"
+                              >
+                                <RotateCcw size={13} aria-hidden /> برگشت
+                              </button>
+                            )}
+
+                            {!ev.legacyEventId && (
+                              isConfirmingDel ? (
+                                <div className="flex items-center gap-1.5 rounded-lg border border-sx-red/40 bg-sx-red/10 px-2 py-1">
+                                  <button
+                                    type="button"
+                                    className="text-xs font-medium text-sx-red hover:underline"
+                                    onClick={() => {
+                                      saveCycleData((prev) => ({
+                                        ...prev,
+                                        events: prev.events.filter((x) => x.id !== ev.id && x.reversedEventId !== ev.id),
+                                      }));
+                                      setConfirmDeleteEventId(null);
+                                    }}
+                                  >
+                                    تایید حذف
+                                  </button>
+                                  <span className="text-sx-muted">|</span>
+                                  <button
+                                    type="button"
+                                    className="text-xs text-sx-muted hover:text-sx-text"
+                                    onClick={() => setConfirmDeleteEventId(null)}
+                                  >
+                                    انصراف
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteEventId(ev.id)}
+                                  className={`${btn.ghost} !min-h-8 !px-2 !text-xs text-sx-red/80 hover:text-sx-red hover:bg-sx-red/10`}
+                                  title="حذف کامل از دفتر کل"
+                                >
+                                  <Trash2 size={13} aria-hidden />
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 
