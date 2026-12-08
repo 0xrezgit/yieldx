@@ -59,7 +59,10 @@ describe('CycleWorkspace UI', () => {
 
   it('renders CycleOperationForm cleanly', () => {
     const html = renderToString(<CycleOperationForm state={sampleState} heldAssets={[]} onSaveState={() => {}} />);
-    expect(html).toContain('نوع عملیات');
+    expect(html).toContain('دسته عملیات');
+    expect(html).toContain('منبع تأمین سرمایه');
+    expect(html).toContain('لوپ نقد');
+    expect(html).toContain('پیش‌نمایش جریان نقد و اثر بر سرمایه');
     expect(html).toContain('ثبت و به‌روزرسانی چرخه');
   });
 });

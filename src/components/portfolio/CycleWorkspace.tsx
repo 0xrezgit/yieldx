@@ -41,7 +41,7 @@ import { DateField, NumberField, SelectField } from '../ui/field';
 import { Num } from '../ui/num';
 import { TokenLogo } from '../ui/token-logo';
 import { btn, Chip, Panel, Pnl, Segmented, Stat, StatGrid, Usd } from './parts';
-import { CycleOperationForm, type OperationKind } from './CycleForms';
+import type { OperationKind } from './CycleForms';
 import { INVESTMENT_GOALS } from './CyclePickers';
 import { EditPositionModal } from './EditPositionModal';
 import { MaturitySettlementModal } from './MaturitySettlementModal';
@@ -56,6 +56,7 @@ interface Props {
   views?: PositionView[];
   onSavePosition?: (p: Position) => void;
   onRemovePosition?: (id: string) => void;
+  onOpenOperations?: (kind?: OperationKind) => void;
 }
 
 export function CycleWorkspace({
@@ -66,6 +67,7 @@ export function CycleWorkspace({
   views = [],
   onSavePosition,
   onRemovePosition,
+  onOpenOperations,
 }: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [filters, setFilters] = useState<PortfolioFilters>({
@@ -80,7 +82,6 @@ export function CycleWorkspace({
   const [showFilters, setShowFilters] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<FinancialEvent | null>(null);
-  const [opKind, setOpKind] = useState<OperationKind>('buy_market');
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
   const [manualPriceVal, setManualPriceVal] = useState(NaN);
   const [editingMarketId, setEditingMarketId] = useState<string | null>(null);
@@ -421,7 +422,7 @@ export function CycleWorkspace({
               <Stat label="ارزش YT فعال">
                 {ytSummary.activeYtValueUsd === null ? '—' : <Usd x={ytSummary.activeYtValueUsd} />}
               </Stat>
-              <Stat label="سرمایه ورودی خالص">
+              <Stat label="اصل سرمایه ورودی">
                 <Usd x={summary.totalNewCapitalUsd > 0 ? summary.totalNewCapitalUsd : ytSummary.totalAllocatedCapitalUsd} />
               </Stat>
               <Stat label="سود و زیان خالص YT">
@@ -491,6 +492,7 @@ export function CycleWorkspace({
                 const projMarkets = computed.marketReports.filter((mr) => mr.market.projectId === pr.project.id);
                 let projPnl: number | null = 0;
                 let projCost = 0;
+                let projExternalCost = 0;
                 for (const mr of projMarkets) {
                   const lv =
                     (mr.market.legacyPositionId ? views.find((v) => v.p.id === mr.market.legacyPositionId) : undefined) ??
@@ -499,8 +501,17 @@ export function CycleWorkspace({
                   if (mPnl === null) projPnl = null;
                   else if (projPnl !== null) projPnl += mPnl;
                   projCost += lv && Number.isFinite(lv.v.investedUsd) ? Math.max(0, lv.v.investedUsd) : mr.initialCapitalUsd;
+                  const mktEvs = computed.activeEvents.filter((e) => e.marketId === mr.market.id);
+                  const extForMkt = mktEvs.reduce((s, e) => {
+                    if (e.type !== 'buy_yt' && e.type !== 'rebuy_yt' && e.type !== 'reinvest_market') return s;
+                    if (e.sourceAllocations && e.sourceAllocations.length > 0) {
+                      return s + e.sourceAllocations.filter((a) => a.sourceType === 'external').reduce((a, x) => a + (x.usdValueAtUse ?? 0), 0);
+                    }
+                    return e.type === 'reinvest_market' ? s : s + (e.usdValueAtTime ?? 0);
+                  }, 0);
+                  projExternalCost += extForMkt > 0 ? extForMkt : (lv && Number.isFinite(lv.v.investedUsd) ? Math.max(0, lv.v.investedUsd) : mr.initialCapitalUsd);
                 }
-                const projRoi = projPnl !== null && projCost > 0 ? (projPnl / projCost) * 100 : null;
+                const projRoi = projPnl !== null && projExternalCost > 0 ? (projPnl / projExternalCost) * 100 : (projPnl !== null && projCost > 0 ? (projPnl / projCost) * 100 : null);
                 const isSelected = selectedProjectId === pr.project.id;
                 return (
                   <button
@@ -528,8 +539,8 @@ export function CycleWorkspace({
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
-                        <span className="text-sx-muted block mb-0.5">سرمایه تخصیصی</span>
-                        <span className="font-medium text-sx-text"><Usd x={projCost} /></span>
+                        <span className="text-sx-muted block mb-0.5">اصل سرمایه ورودی</span>
+                        <span className="font-medium text-sx-text"><Usd x={projExternalCost} /></span>
                       </div>
                       <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
                         <span className="text-sx-muted block mb-0.5">پاداش Claim شده</span>
@@ -1157,35 +1168,42 @@ export function CycleWorkspace({
       )}
 
       {tab === 'operations' && (
-        <div className="flex flex-col gap-6">
-          <CycleOperationForm state={mergedCycleData} heldAssets={computed.heldAssets} onSaveState={saveCycleData} initialOp={opKind} />
-
-          {mergedCycleData.events.length > 0 && (
-            <div className="flex flex-col gap-3 border-t border-sx-border pt-4">
-              <h3 className="text-sm font-medium text-sx-muted">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
-              <div className="flex flex-col divide-y divide-sx-border text-xs">
-                {[...mergedCycleData.events].reverse().map((ev) => {
-                  const isReversed = computed.reversedEventIds.has(ev.id);
-                  return (
-                    <div key={ev.id} className={`py-2.5 flex flex-wrap items-center justify-between gap-2 ${isReversed ? 'opacity-45 line-through' : ''}`}>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-medium text-sx-text">
-                          {CYCLE_EVENT_FA[ev.type]} {ev.marketId ? `· ${marketName(ev.marketId)}` : ''}
-                        </span>
-                        <span className="text-sx-muted">{formatDateTime(ev.at)}</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <span className="text-sx-orange">بدون قیمت</span>}
-                        {!isReversed && ev.type !== 'reversal_adjustment' && !ev.legacyEventId && (
-                          <button type="button" onClick={() => reverseEvent(ev)} className={btn.ghost} title="ثبت برگشت تراکنش">
-                            <RotateCcw size={13} aria-hidden /> برگشت
-                          </button>
-                        )}
-                      </div>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-sx-muted">دفتر کل رویدادهای مالی (قابل حسابرسی)</h3>
+            {onOpenOperations && (
+              <button type="button" className={`${btn.secondary} !min-h-9 !text-xs`} onClick={() => onOpenOperations('buy_market')}>
+                <Plus size={14} aria-hidden /> ثبت عملیات جدید
+              </button>
+            )}
+          </div>
+          {mergedCycleData.events.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
+              <p className="text-sm text-sx-muted">رویدادی در دفتر کل ثبت نشده است؛ از دکمه «ثبت عملیات» بالای صفحه شروع کنید.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-sx-border text-xs">
+              {[...mergedCycleData.events].reverse().map((ev) => {
+                const isReversed = computed.reversedEventIds.has(ev.id);
+                return (
+                  <div key={ev.id} className={`py-2.5 flex flex-wrap items-center justify-between gap-2 ${isReversed ? 'opacity-45 line-through' : ''}`}>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-medium text-sx-text">
+                        {CYCLE_EVENT_FA[ev.type]} {ev.marketId ? `· ${marketName(ev.marketId)}` : ''}
+                      </span>
+                      <span className="text-sx-muted">{formatDateTime(ev.at)}</span>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="flex items-center gap-3">
+                      {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <span className="text-sx-orange">بدون قیمت</span>}
+                      {!isReversed && ev.type !== 'reversal_adjustment' && !ev.legacyEventId && (
+                        <button type="button" onClick={() => reverseEvent(ev)} className={btn.ghost} title="ثبت برگشت تراکنش">
+                          <RotateCcw size={13} aria-hidden /> برگشت
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1198,16 +1216,15 @@ export function CycleWorkspace({
               <Sparkles size={15} className="text-sx-accent" />
               مجموع کل Points: <strong className="text-sx-text"><Num>{formatNumber(computed.totalPoints, 0)}</Num></strong>
             </div>
-            <button
-              type="button"
-              className={btn.secondary}
-              onClick={() => {
-                setOpKind('points');
-                setTab('operations');
-              }}
-            >
-              <Plus size={14} /> افزودن فصل / Points
-            </button>
+            {onOpenOperations && (
+              <button
+                type="button"
+                className={btn.secondary}
+                onClick={() => onOpenOperations('points')}
+              >
+                <Plus size={14} /> افزودن فصل / Points
+              </button>
+            )}
           </div>
 
           {mergedCycleData.pointsSeasons.length === 0 ? (
