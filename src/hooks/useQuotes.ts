@@ -47,8 +47,11 @@ async function resolveAndFetchMarket(t: QuoteTarget) {
     const candidates = markets.filter((m) => {
       const mName = m.name.trim().toLowerCase();
       const mSym = (m.asset?.symbol ?? '').trim().toLowerCase();
-      const nameHit = (nameLower && mName === nameLower) || (symLower && (mSym === symLower || mName === symLower));
-      const chainHit = !chainLower || m.chain.trim().toLowerCase() === chainLower;
+      const mChain = m.chain.trim().toLowerCase();
+      const nameHit =
+        (nameLower && (mName === nameLower || mName.includes(nameLower))) ||
+        (symLower && (mSym === symLower || mName === symLower || mName.includes(symLower)));
+      const chainHit = !chainLower || mChain === chainLower || (chainLower === 'ethereum' && mChain === 'mainnet');
       return nameHit && chainHit;
     });
 

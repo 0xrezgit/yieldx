@@ -88,6 +88,8 @@ export function CycleWorkspace({
   const [editPointsVal, setEditPointsVal] = useState(NaN);
   const [settlingView, setSettlingView] = useState<PositionView | null>(null);
   const [confirmDeleteMarketId, setConfirmDeleteMarketId] = useState<string | null>(null);
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+  const [timelineDesc, setTimelineDesc] = useState(true);
   const [fetchedPrices, setFetchedPrices] = useState<Record<string, { priceUsd: number; at: string; source: PricingStatus }>>({});
 
   const mergedCycleData = useMemo(
@@ -417,8 +419,8 @@ export function CycleWorkspace({
               <Stat label="ارزش YT فعال">
                 {ytSummary.activeYtValueUsd === null ? '—' : <Usd x={ytSummary.activeYtValueUsd} />}
               </Stat>
-              <Stat label="سرمایه تخصیصی YT">
-                <Usd x={ytSummary.totalAllocatedCapitalUsd} />
+              <Stat label="سرمایه ورودی خالص">
+                <Usd x={summary.totalNewCapitalUsd > 0 ? summary.totalNewCapitalUsd : ytSummary.totalAllocatedCapitalUsd} />
               </Stat>
               <Stat label="سود و زیان خالص YT">
                 {ytSummary.netPnlUsd === null ? 'ناقص' : <Pnl usd={ytSummary.netPnlUsd} pct={ytSummary.roiPct ?? NaN} size="sm" />}
@@ -473,7 +475,7 @@ export function CycleWorkspace({
       )}
 
       {tab === 'projects' && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5">
           {computed.projectReports.length === 0 ? (
             <div className="rounded-xl border border-dashed border-sx-border bg-sx-raised/20 py-10 px-4 flex flex-col items-center gap-2.5 text-center">
               <span className="grid place-items-center size-10 rounded-full bg-sx-accent/12 text-sx-accent">
@@ -483,56 +485,81 @@ export function CycleWorkspace({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {computed.projectReports.map((pr) => (
-                <button
-                  key={pr.project.id}
-                  type="button"
-                  onClick={() => setSelectedProjectId(selectedProjectId === pr.project.id ? null : pr.project.id)}
-                  className={`text-right rounded-xl border p-4 flex flex-col gap-3 transition-colors ${
-                    selectedProjectId === pr.project.id ? 'border-sx-accent bg-sx-accent/5' : 'border-sx-border bg-sx-raised/30 hover:bg-sx-raised/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <TokenLogo src={protocolLogo(pr.project.protocol as ProtocolId)} name={pr.project.name} size={24} />
-                      <div>
-                        <div className="font-medium text-sx-text">{pr.project.name}</div>
-                        <div className="text-xs text-sx-muted" dir="ltr">{pr.project.protocol}</div>
+              {computed.projectReports.map((pr) => {
+                const projMarkets = computed.marketReports.filter((mr) => mr.market.projectId === pr.project.id);
+                let projPnl: number | null = 0;
+                let projCost = 0;
+                for (const mr of projMarkets) {
+                  const lv =
+                    (mr.market.legacyPositionId ? views.find((v) => v.p.id === mr.market.legacyPositionId) : undefined) ??
+                    views.find((v) => v.p.id === `cycle-mkt-${mr.market.id}`);
+                  const mPnl = lv ? (Number.isFinite(lv.v.pnlUsd) ? lv.v.pnlUsd : null) : mr.netPnlUsd;
+                  if (mPnl === null) projPnl = null;
+                  else if (projPnl !== null) projPnl += mPnl;
+                  projCost += lv && Number.isFinite(lv.v.investedUsd) ? Math.max(0, lv.v.investedUsd) : mr.initialCapitalUsd;
+                }
+                const projRoi = projPnl !== null && projCost > 0 ? (projPnl / projCost) * 100 : null;
+                const isSelected = selectedProjectId === pr.project.id;
+                return (
+                  <button
+                    key={pr.project.id}
+                    type="button"
+                    onClick={() => setSelectedProjectId(isSelected ? null : pr.project.id)}
+                    className={`text-right rounded-2xl border p-4 flex flex-col gap-3 transition-all ${
+                      isSelected ? 'border-sx-accent bg-sx-accent/[0.06] ring-1 ring-sx-accent/30' : 'border-sx-border bg-sx-surface hover:bg-sx-raised/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <TokenLogo src={protocolLogo(pr.project.protocol as ProtocolId)} name={pr.project.name} size={26} />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sx-text truncate">{pr.project.name}</div>
+                          <div className="text-[11px] text-sx-muted">
+                            <Num>{formatNumber(pr.marketsCount, 0)}</Num> بازار · <Num>{formatNumber(pr.totalPoints, 0)}</Num> پوینت
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {pr.activeMarketsCount > 0 && <Chip tone="accent"><Num>{formatNumber(pr.activeMarketsCount, 0)}</Num> فعال</Chip>}
+                        {pr.expiredMarketsCount > 0 && <Chip tone="warning"><Num>{formatNumber(pr.expiredMarketsCount, 0)}</Num> سررسید</Chip>}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Chip tone="accent"><Num>{formatNumber(pr.activeMarketsCount, 0)}</Num> فعال</Chip>
-                      <Chip tone="warning"><Num>{formatNumber(pr.expiredMarketsCount, 0)}</Num> منقضی</Chip>
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
+                        <span className="text-sx-muted block mb-0.5">سرمایه تخصیصی</span>
+                        <span className="font-medium text-sx-text"><Usd x={projCost} /></span>
+                      </div>
+                      <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
+                        <span className="text-sx-muted block mb-0.5">پاداش Claim شده</span>
+                        <span className="font-medium text-sx-text">{pr.claimedRewardsUsd === null ? '—' : <Usd x={pr.claimedRewardsUsd} />}</span>
+                      </div>
+                      <div className="rounded-xl border border-sx-border/70 bg-sx-raised/40 px-3 py-2">
+                        <span className="text-sx-muted block mb-0.5">سود و زیان</span>
+                        {projPnl === null ? 'ناقص' : <Pnl usd={projPnl} pct={projRoi ?? NaN} size="sm" word={false} />}
+                      </div>
                     </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <span className="text-sx-muted block">سرمایه تخصیصی</span>
-                      <Usd x={pr.allocatedCapitalUsd} />
-                    </div>
-                    <div>
-                      <span className="text-sx-muted block">پاداش Claim شده</span>
-                      {pr.claimedRewardsUsd === null ? '—' : <Usd x={pr.claimedRewardsUsd} />}
-                    </div>
-                    <div>
-                      <span className="text-sx-muted block">سود تجمعی</span>
-                      {pr.netPnlUsd === null ? 'ناقص' : <Pnl usd={pr.netPnlUsd} pct={pr.roiPct} size="sm" word={false} />}
-                    </div>
-                  </div>
-                  <div className="text-xs text-sx-faint flex justify-between">
-                    <span>تعداد بازارها: <Num>{formatNumber(pr.marketsCount, 0)}</Num></span>
-                    <span>Points: <Num>{formatNumber(pr.totalPoints, 0)}</Num></span>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
 
           {computed.marketReports.length > 0 && (
             <div className="flex flex-col gap-3 border-t border-sx-border pt-4">
-              <h3 className="text-sm font-medium text-sx-muted">
-                بازارهای YT و PT {selectedProjectId ? `— ${projectName(selectedProjectId)}` : '(همه پروژه‌ها)'}
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-sx-text">
+                  بازارهای YT و PT {selectedProjectId ? `— ${projectName(selectedProjectId)}` : ''}
+                </h3>
+                {selectedProjectId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProjectId(null)}
+                    className={`${btn.ghost} !min-h-8 !text-xs text-sx-accent`}
+                  >
+                    نمایش همه پروژه‌ها
+                  </button>
+                )}
+              </div>
               <div className="flex flex-col gap-3">
                 {computed.marketReports
                   .filter((mr) => !selectedProjectId || mr.market.projectId === selectedProjectId)
@@ -545,50 +572,58 @@ export function CycleWorkspace({
                       combinedPrices[mr.market.id]?.source === 'market' ||
                       combinedPrices[`cycle-mkt-${mr.market.id}`]?.source === 'market';
                     const isConfirmingDelete = confirmDeleteMarketId === mr.market.id;
+                    const displayCost =
+                      linkedView && Number.isFinite(linkedView.v.investedUsd)
+                        ? Math.max(0, linkedView.v.investedUsd)
+                        : mr.totalBuyCostUsd;
+                    const displayUnits =
+                      linkedView && linkedView.v.ledger.boughtUnits > 0
+                        ? linkedView.v.ledger.boughtUnits
+                        : mr.totalBoughtUnits;
                     return (
-                      <div key={mr.market.id} className="rounded-xl border border-sx-border bg-sx-surface p-4 flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <LogoWithNetwork icon={mr.market.icon} name={mr.market.name} chain={mr.market.chain} size={24} />
-                            <span className="font-medium text-sx-text" dir="ltr">{mr.market.name}</span>
-                            <Chip tone="muted">{mr.market.assetType}</Chip>
-                            <span className="text-xs text-sx-muted">{chainFa(mr.market.chain)}</span>
-                            {mr.market.investmentGoal && <Chip tone="accent">{goalLabel(mr.market.investmentGoal)}</Chip>}
+                      <div key={mr.market.id} className="rounded-2xl border border-sx-border bg-sx-surface p-4 flex flex-col gap-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <LogoWithNetwork icon={mr.market.icon} name={mr.market.name} chain={mr.market.chain} size={32} />
+                            <div className="flex flex-col gap-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-sx-text" dir="ltr">{mr.market.name}</span>
+                                <Chip tone="muted">{mr.market.assetType}</Chip>
+                                <Chip tone={MARKET_STATUS_TONE[mr.effectiveStatus]}>{MARKET_STATUS_FA[mr.effectiveStatus]}</Chip>
+                              </div>
+                              <div className="text-[11px] text-sx-muted flex flex-wrap items-center gap-x-2">
+                                <span>{chainFa(mr.market.chain)}</span>
+                                <span>·</span>
+                                <span>سررسید: {formatDate(mr.market.maturityDate)}</span>
+                                {mr.market.investmentGoal && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-sx-accent">{goalLabel(mr.market.investmentGoal)}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Chip tone={MARKET_STATUS_TONE[mr.effectiveStatus]}>{MARKET_STATUS_FA[mr.effectiveStatus]}</Chip>
-                            {hasLiveApiPrice && <Chip tone="accent">قیمت زنده API</Chip>}
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {mr.totalBoughtUnits <= 0 && mr.effectiveStatus !== 'closed' && (
                               <Chip tone="warning">مقدار توکن وارد نشده</Chip>
                             )}
                             {linkedView && (mr.effectiveStatus === 'expired' || mr.effectiveStatus === 'claim_pending') && (
                               <button
                                 type="button"
-                                className={btn.secondary}
+                                className={`${btn.secondary} !min-h-8 !px-3 !text-xs`}
                                 onClick={() => setSettlingView(linkedView)}
                               >
-                                ثبت تسویه سررسید و پاداش
+                                تسویه سررسید
                               </button>
                             )}
                             <button
                               type="button"
-                              className={btn.ghost}
+                              className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs`}
                               onClick={() => setEditingMarket(mr.market)}
                             >
                               <Pencil size={13} aria-hidden /> ویرایش
                             </button>
-                            {!hasLiveApiPrice && (
-                              <button
-                                type="button"
-                                className={btn.ghost}
-                                onClick={() => {
-                                  setEditingMarketId(editingMarketId === mr.market.id ? null : mr.market.id);
-                                  setManualMarketPrice(mr.market.manualPriceUsd ?? NaN);
-                                }}
-                              >
-                                قیمت‌گذاری دستی
-                              </button>
-                            )}
                             {isConfirmingDelete ? (
                               <div className="flex items-center gap-1.5 rounded-lg border border-sx-red/40 bg-sx-red/10 px-2 py-1">
                                 <button
@@ -625,7 +660,7 @@ export function CycleWorkspace({
                             ) : (
                               <button
                                 type="button"
-                                className={`${btn.ghost} text-sx-red/85 hover:text-sx-red hover:bg-sx-red/10`}
+                                className={`${btn.ghost} !min-h-8 !px-2.5 !text-xs text-sx-red/85 hover:text-sx-red hover:bg-sx-red/10`}
                                 onClick={() => setConfirmDeleteMarketId(mr.market.id)}
                                 title="حذف بازار"
                               >
@@ -658,35 +693,35 @@ export function CycleWorkspace({
                           </div>
                         )}
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
-                          <div>
-                            <span className="text-sx-muted block">مقدار خرید کل</span>
-                            <Num>{formatNumber(mr.totalBoughtUnits, 4)}</Num>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+                          <div className="rounded-xl border border-sx-border/70 bg-sx-raised/35 px-3 py-2">
+                            <span className="text-sx-muted block mb-0.5">مقدار توکن</span>
+                            <span className="font-medium text-sx-text"><Num>{formatNumber(displayUnits, 4)}</Num></span>
                           </div>
-                          <div>
-                            <span className="text-sx-muted block">میانگین قیمت خرید</span>
-                            <Usd x={mr.avgBuyPriceUsd} digits={4} />
+                          <div className="rounded-xl border border-sx-border/70 bg-sx-raised/35 px-3 py-2">
+                            <span className="text-sx-muted block mb-0.5">هزینه خرید</span>
+                            <span className="font-medium text-sx-text"><Usd x={displayCost} /></span>
                           </div>
-                          <div>
-                            <span className="text-sx-muted block">هزینه خرید کل</span>
-                            <Usd x={mr.totalBuyCostUsd} />
+                          <div className="rounded-xl border border-sx-border/70 bg-sx-raised/35 px-3 py-2">
+                            <span className="text-sx-muted block mb-0.5">پاداش Claim شده</span>
+                            <span className="font-medium text-sx-text">
+                              {mr.claimedRewardsUsd === null ? 'نامعلوم' : <Usd x={mr.claimedRewardsUsd} />}
+                            </span>
                           </div>
-                          <div>
-                            <span className="text-sx-muted block">پاداش Claim شده</span>
-                            {mr.claimedRewardsUsd === null ? 'نامعلوم' : <Usd x={mr.claimedRewardsUsd} />}
+                          <div className="rounded-xl border border-sx-border/70 bg-sx-raised/35 px-3 py-2">
+                            <span className="text-sx-muted block mb-0.5">ارزش فعلی</span>
+                            <span className="font-medium text-sx-text">
+                              {linkedView ? (
+                                <Usd x={linkedView.v.netValueUsd} />
+                              ) : mr.remainingPositionValueUsd === null ? (
+                                'نیازمند قیمت'
+                              ) : (
+                                <Usd x={mr.remainingPositionValueUsd} />
+                              )}
+                            </span>
                           </div>
-                          <div>
-                            <span className="text-sx-muted block">ارزش باقی‌مانده</span>
-                            {linkedView ? (
-                              <Usd x={linkedView.v.netValueUsd} />
-                            ) : mr.remainingPositionValueUsd === null ? (
-                              'نیازمند قیمت'
-                            ) : (
-                              <Usd x={mr.remainingPositionValueUsd} />
-                            )}
-                          </div>
-                          <div>
-                            <span className="text-sx-muted block">سود و زیان خالص</span>
+                          <div className="rounded-xl border border-sx-border/70 bg-sx-raised/35 px-3 py-2 col-span-2 sm:col-span-1">
+                            <span className="text-sx-muted block mb-0.5">سود و زیان خالص</span>
                             {linkedView ? (
                               <Pnl usd={linkedView.v.pnlUsd} pct={linkedView.v.pnlPct} size="sm" word={false} />
                             ) : mr.netPnlUsd === null ? (
@@ -696,10 +731,27 @@ export function CycleWorkspace({
                             )}
                           </div>
                         </div>
-                        <div className="text-xs text-sx-faint flex flex-wrap gap-x-4">
-                          <span>سررسید: {formatDate(mr.market.maturityDate)}</span>
-                          <span>کارمزد خرید: <Usd x={mr.totalBuyFeesUsd} /></span>
-                          <span>کارمزد جانبی: <Usd x={mr.sideFeesUsd} /></span>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sx-faint border-t border-sx-border/50 pt-2">
+                          <div className="flex flex-wrap gap-x-3">
+                            <span>میانگین خرید: <Usd x={mr.avgBuyPriceUsd} digits={4} /></span>
+                            <span>کارمزد کل: <Usd x={mr.totalBuyFeesUsd + mr.sideFeesUsd} /></span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span>منبع قیمت: {hasLiveApiPrice ? 'API زنده' : 'دستی'}</span>
+                            {!hasLiveApiPrice && (
+                              <button
+                                type="button"
+                                className="text-sx-accent hover:underline"
+                                onClick={() => {
+                                  setEditingMarketId(editingMarketId === mr.market.id ? null : mr.market.id);
+                                  setManualMarketPrice(mr.market.manualPriceUsd ?? NaN);
+                                }}
+                              >
+                                تنظیم قیمت دستی
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -720,59 +772,166 @@ export function CycleWorkspace({
               <p className="text-sm text-sx-muted">رویدادی ثبت نشده است.</p>
             </div>
           ) : (
-            <ol className="relative border-r border-sx-border pr-5 flex flex-col gap-3">
-              {computed.activeEvents.map((ev) => (
-                <li key={ev.id} className="relative">
-                  <span className="absolute -right-[25px] top-3 size-3 rounded-full bg-sx-accent ring-4 ring-sx-surface" aria-hidden />
-                  <button
-                    type="button"
-                    onClick={() => setSelectedEvent(selectedEvent?.id === ev.id ? null : ev)}
-                    className="w-full text-right rounded-xl border border-sx-border bg-sx-raised/30 hover:bg-sx-raised/60 p-3.5 transition-colors flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
-                        {ev.cycleId && <Chip tone="accent">{cycleName(ev.cycleId)}</Chip>}
-                        {ev.marketId && <Chip tone="muted">{marketName(ev.marketId)}</Chip>}
-                        {ev.investmentGoal && <Chip tone="accent">{goalLabel(ev.investmentGoal)}</Chip>}
-                      </div>
-                      <span className="text-xs text-sx-muted">{formatDateTime(ev.at)}</span>
+            (() => {
+              const ordered = timelineDesc ? [...computed.activeEvents].reverse() : computed.activeEvents;
+              const groups: { dateLabel: string; items: FinancialEvent[] }[] = [];
+              for (const ev of ordered) {
+                const label = formatDate(ev.at);
+                const last = groups[groups.length - 1];
+                if (last && last.dateLabel === label) last.items.push(ev);
+                else groups.push({ dateLabel: label, items: [ev] });
+              }
+              const badgeTone = (type: FinancialEvent['type']): 'accent' | 'warning' | 'muted' => {
+                if (type === 'claim_reward' || type === 'settlement' || type === 'external_deposit') return 'accent';
+                if (type === 'sell_position' || type === 'external_withdrawal' || type === 'pay_fee') return 'warning';
+                return 'muted';
+              };
+              return (
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sx-border bg-sx-raised/30 px-3.5 py-2.5">
+                    <span className="text-xs text-sx-muted">
+                      مجموع <strong className="text-sx-text"><Num>{formatNumber(computed.activeEvents.length, 0)}</Num></strong> رویداد ثبت‌شده
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTimelineDesc(true)}
+                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                          timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
+                        }`}
+                      >
+                        جدیدترین اول
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTimelineDesc(false)}
+                        className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                          !timelineDesc ? 'bg-sx-accent text-sx-ink font-semibold' : 'text-sx-muted hover:text-sx-text'
+                        }`}
+                      >
+                        ترتیب زمانی
+                      </button>
                     </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      {ev.fromAsset && ev.fromAmount ? (
-                        <span className="text-sx-red" dir="ltr">
-                          −<Num>{formatToken(ev.fromAmount, ev.fromAsset.symbol, 4)}</Num>
-                        </span>
-                      ) : null}
-                      {ev.toAsset && ev.toAmount ? (
-                        <span className="text-sx-green" dir="ltr">
-                          +<Num>{formatToken(ev.toAmount, ev.toAsset.symbol, 4)}</Num>
-                        </span>
-                      ) : null}
-                      {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <Chip tone="warning">بدون قیمت</Chip>}
-                    </div>
-                  </button>
+                  </div>
 
-                  {selectedEvent?.id === ev.id && (
-                    <div className="mt-2 rounded-lg border border-sx-border bg-sx-surface p-3 text-xs text-sx-muted flex flex-col gap-1.5">
-                      <div>پروژه: {projectName(ev.projectId)} · بازار: {marketName(ev.marketId)}</div>
-                      {ev.txHash && <div dir="ltr">TX: {ev.txHash}</div>}
-                      {ev.sourceAllocations && ev.sourceAllocations.length > 0 && (
-                        <div>
-                          منابع تأمین:{' '}
-                          {ev.sourceAllocations.map((sa, idx) => (
-                            <span key={idx} className="inline-block ml-2">
-                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {ev.note && <div>یادداشت: {ev.note}</div>}
+                  {groups.map((grp) => (
+                    <div key={grp.dateLabel} className="flex flex-col gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center rounded-full border border-sx-border bg-sx-raised/65 px-3 py-0.5 text-xs font-medium text-sx-text">
+                          {grp.dateLabel}
+                        </span>
+                        <div className="h-px flex-1 bg-sx-border/60" aria-hidden />
+                      </div>
+                      <ol className="relative border-r border-sx-border pr-4 flex flex-col gap-2.5">
+                        {grp.items.map((ev) => {
+                          const mkt = ev.marketId ? mergedCycleData.markets.find((m) => m.id === ev.marketId) : undefined;
+                          const proj = ev.projectId ? mergedCycleData.projects.find((p) => p.id === ev.projectId) : undefined;
+                          const proto = (mkt?.protocol || proj?.protocol || 'pendle') as ProtocolId;
+                          const isExpanded = selectedEvent?.id === ev.id;
+                          const isConfirmingDel = confirmDeleteEventId === ev.id;
+                          return (
+                            <li key={ev.id} className="relative">
+                              <span className="absolute -right-[21px] top-4 size-2.5 rounded-full bg-sx-accent ring-4 ring-sx-surface" aria-hidden />
+                              <div className="rounded-xl border border-sx-border bg-sx-surface hover:bg-sx-raised/35 transition-colors overflow-hidden">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEvent(isExpanded ? null : ev)}
+                                  className="w-full text-right p-3.5 flex flex-wrap items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <TokenLogo src={protocolLogo(proto)} name={proj?.name ?? proto} size={24} />
+                                    <div className="flex flex-col gap-1 min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-medium text-sm text-sx-text">{CYCLE_EVENT_FA[ev.type]}</span>
+                                        {mkt && <Chip tone={badgeTone(ev.type)}>{mkt.name}</Chip>}
+                                        {ev.cycleId && <Chip tone="accent">{cycleName(ev.cycleId)}</Chip>}
+                                        {ev.investmentGoal && <Chip tone="muted">{goalLabel(ev.investmentGoal)}</Chip>}
+                                      </div>
+                                      <span className="text-[11px] text-sx-muted">{formatDateTime(ev.at)}</span>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-3 text-sm shrink-0">
+                                    {ev.fromAsset && ev.fromAmount ? (
+                                      <span className="text-sx-red font-medium" dir="ltr">
+                                        −<Num>{formatToken(ev.fromAmount, ev.fromAsset.symbol, 4)}</Num>
+                                      </span>
+                                    ) : null}
+                                    {ev.toAsset && ev.toAmount ? (
+                                      <span className="text-sx-green font-medium" dir="ltr">
+                                        +<Num>{formatToken(ev.toAmount, ev.toAsset.symbol, 4)}</Num>
+                                      </span>
+                                    ) : null}
+                                    {ev.usdValueAtTime !== null ? <Usd x={ev.usdValueAtTime} /> : <Chip tone="warning">بدون قیمت</Chip>}
+                                  </div>
+                                </button>
+
+                                {isExpanded && (
+                                  <div className="border-t border-sx-border/70 bg-sx-raised/25 px-3.5 py-2.5 text-xs text-sx-muted flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-col gap-1">
+                                      <div>پروژه: {projectName(ev.projectId)} · بازار: {marketName(ev.marketId)}</div>
+                                      {ev.txHash && <div dir="ltr">TX: {ev.txHash}</div>}
+                                      {ev.sourceAllocations && ev.sourceAllocations.length > 0 && (
+                                        <div>
+                                          منابع تأمین:{' '}
+                                          {ev.sourceAllocations.map((sa, idx) => (
+                                            <span key={idx} className="inline-block ml-2">
+                                              {sa.sourceType === 'lot' ? 'موجودی پرتفوی' : sa.sourceType === 'external' ? 'سرمایه جدید' : 'مستقل'} (<Num>{formatToken(sa.amount, sa.asset.symbol, 4)}</Num>)
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {ev.note && <div>یادداشت: {ev.note}</div>}
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      {!ev.legacyEventId && (
+                                        isConfirmingDel ? (
+                                          <div className="flex items-center gap-1.5 rounded-lg border border-sx-red/40 bg-sx-red/10 px-2.5 py-1">
+                                            <button
+                                              type="button"
+                                              className="text-xs font-medium text-sx-red hover:underline"
+                                              onClick={() => {
+                                                saveCycleData((prev) => ({
+                                                  ...prev,
+                                                  events: prev.events.filter((x) => x.id !== ev.id && x.reversedEventId !== ev.id),
+                                                }));
+                                                setConfirmDeleteEventId(null);
+                                                setSelectedEvent(null);
+                                              }}
+                                            >
+                                              تایید حذف رویداد
+                                            </button>
+                                            <span className="text-sx-muted">|</span>
+                                            <button
+                                              type="button"
+                                              className="text-xs text-sx-muted hover:text-sx-text"
+                                              onClick={() => setConfirmDeleteEventId(null)}
+                                            >
+                                              انصراف
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className={`${btn.ghost} !min-h-8 !text-xs text-sx-red/85 hover:text-sx-red`}
+                                            onClick={() => setConfirmDeleteEventId(ev.id)}
+                                          >
+                                            <Trash2 size={13} aria-hidden /> حذف رویداد
+                                          </button>
+                                        )
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
                     </div>
-                  )}
-                </li>
-              ))}
-            </ol>
+                  ))}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
